@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ClipDirector } from '../app/js/clip-director.js';
+import { DEFAULTS, merge } from '../app/js/settings.js';
+import { FakeClock } from './fake-clock.js';
+
+function setup(patch = {}) {
+  const clock = new FakeClock();
+  const log = [];
+  const recorder = {
+    start: (past) => log.push(['start', clock.time, past]),
+    stop: (clip) => log.push(['stop', clock.time, clip.tags.join('+'), clip.kills]),
+  };
+  return { clock, log, director: new ClipDirector(recorder, merge(DEFAULTS.clips, patch), clock.env) };
+}
+
+test('one kill is not enough by default', () => {
+  const { clock, log, director } = setup();
+  director.kill();
+  clock.advance(60000);
+  assert.deepEqual(log, []);
+});
+
+test('a 3K becomes one clip that reaches back before the first kill', () => {
+  const { clock, log, director } = setup();
+  clock.advance(100000);
+  director.kill();
+  clock.advance(5000);
+  director.kill();
+  clock.advance(3000);
+  director.kill();
+  clock.advance(10000);
+  assert.deepEqual(log, [['start', 105000, 13000], ['stop', 112000, '3K', 3]]);
+});
+
+test('five kills is an ace', () => {
+  const { clock, log, director } = setup();
+  for (let i = 0; i < 5; i++) { director.kill(); clock.advance(1000); }
+  clock.advance(10000);
+  assert.equal(log.at(-1)[2], 'Ace');
+});
+
+test('kills from different rounds do not add up', () => {
+  const { clock, log, director } = setup();
+  director.kill();
+  director.newRound();
+  director.kill();
+  clock.advance(10000);
+  assert.deepEqual(log, []);
+});
+
+test('never asks for more past video than Overwolf keeps', () => {
+  const { clock, log, director } = setup();
+  director.kill();
+  clock.advance(70000);
+  director.kill();
+  assert.equal(log[0][2], 40000);
+});
+
+test('in deathmatch, kills far apart are separate streaks', () => {
+  const { clock, log, director } = setup();
+  for (let i = 0; i < 4; i++) { director.kill(true); clock.advance(15000); }
+  assert.deepEqual(log, []);
+});
+
+test('the hotkey saves the chosen length at once', () => {
+  const { log, director } = setup({ pastSeconds: 15 });
+  director.manual();
+  assert.deepEqual(log, [['start', 0, 15000], ['stop', 0, 'Manual', 0]]);
+});
+
+test('the hotkey during an automatic clip only tags it', () => {
+  const { clock, log, director } = setup({ minKills: 1 });
+  director.kill();
+  director.manual();
+  clock.advance(10000);
+  assert.equal(log.length, 2);
+  assert.equal(log[1][2], 'Kill+Manual');
+});
+
+test('an endless streak is cut at two minutes', () => {
+  const { clock, log, director } = setup({ minKills: 1 });
+  for (let i = 0; i < 41; i++) { director.kill(true); clock.advance(3000); }
+  assert.equal(log[1][0], 'stop');
+  assert.equal(log[1][1], 120000);
+});

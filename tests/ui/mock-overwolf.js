@@ -1,0 +1,69 @@
+/**
+ * Stands in for Overwolf in a normal browser: the background app and the window under test share
+ * one page. Tests drive the game through window.mock.
+ */
+(() => {
+  const event = () => {
+    const fns = new Set();
+    return { addListener: (f) => fns.add(f), removeListener: (f) => fns.delete(f), fire: (e) => [...fns].forEach((f) => f(e)) };
+  };
+  const ok = (extra = {}) => ({ success: true, ...extra });
+  const mock = (window.mock = { calls: [], files: new Set(), sizeGb: 3.4 });
+  const log = (...entry) => mock.calls.push(entry);
+  const onInfoUpdates2 = event(); const onNewEvents = event(); const onGameInfoUpdated = event(); const onPressed = event();
+  let clipNumber = 0;
+
+  mock.game = (isRunning) => onGameInfoUpdated.fire({ runningChanged: true, gameInfo: { isRunning, id: 216401 } });
+  mock.info = (info) => onInfoUpdates2.fire({ info });
+  mock.event = (name, data) => onNewEvents.fire({ events: [{ name, data }] });
+  mock.press = (name) => onPressed.fire({ name });
+
+  const plugin = {
+    listApps: (cb) => setTimeout(() => cb(JSON.stringify(ok({ apps: [
+      { process: 'spotify', volume: 0.7, active: true }, { process: 'chrome', volume: 1, active: true },
+      { process: 'discord', volume: 1, active: false }, { process: 'valorant-win64-shipping', volume: 1, active: true },
+    ] })))),
+    setLevel: (targets, level, fade, cb) => { log('setLevel', level, fade); setTimeout(() => cb('{"success":true,"originals":{"spotify":0.7}}')); },
+    restore: (volumes, cb) => { log('restore', volumes); cb('{"success":true}'); },
+  };
+
+  window.overwolf = {
+    extensions: { current: { getExtraObject: (_, cb) => cb(ok({ object: plugin })) }, onAppLaunchTriggered: event() },
+    games: {
+      onGameInfoUpdated,
+      getRunningGameInfo: (cb) => cb(null),
+      events: { onInfoUpdates2, onNewEvents, setRequiredFeatures: (_, cb) => cb(ok()), getInfo: (cb) => cb(ok({ res: {} })) },
+    },
+    settings: { hotkeys: {
+      onPressed,
+      get: (cb) => cb(ok({ globals: [['save_clip', 'Simpan klip', 'F8'], ['screenshot', 'Ambil screenshot', 'F7'], ['toggle_mute', 'Nyalakan/matikan auto mute', 'Alt+M'],
+        ['snooze', 'Tunda auto mute', 'Alt+N'], ['open_app', 'Buka Auto Mute Music', 'Alt+J']].map(([name, title, binding]) => ({ name, title, binding })) })),
+      assign: (hotkey, cb) => { log('assign', hotkey); cb(ok()); },
+    } },
+    windows: {
+      onStateChanged: event(), getMainWindow: () => window,
+      getCurrentWindow: (cb) => cb(ok({ window: { id: 'w' } })), getOpenWindows: (cb) => cb({ desktop: window }),
+      obtainDeclaredWindow: (name, cb) => { log('window', name); cb(ok({ window: { id: name } })); },
+      restore: (_, cb) => cb?.(ok()), close: (id, cb) => { log('close', id); cb?.(ok()); },
+      minimize() {}, bringToFront() {}, dragMove() {},
+    },
+    media: {
+      takeScreenshot: (cb) => cb(ok({ url: 'shot.jpg', path: 'C:\\shot.jpg' })),
+      replays: {
+        onCaptureError: event(), onCaptureStopped: event(),
+        turnOn: (settings, cb) => { log('turnOn', settings); cb(ok()); }, turnOff: (cb) => { log('turnOff'); cb(ok()); },
+        startCapture: (past, cb) => { log('startCapture', past); cb(ok({ url: 'replay' })); },
+        stopCapture: (_, cb) => { const url = `clip-${++clipNumber}.mp4`; mock.files.add(url); cb(ok({ url, path: `C:\\${url}`, duration: 24000 })); },
+      },
+      videos: {
+        getVideosSize: (cb) => cb(ok({ totalSizeGbs: mock.sizeGb })),
+        deleteVideo: (url, cb) => { mock.files.delete(url); cb(ok()); },
+        createVideoComposition: (url, segments, cb) => { log('trim', segments); cb(ok({ url: 'cut.mp4', path: 'C:\\cut.mp4' })); },
+      },
+    },
+    streaming: { onStopStreaming: event(), getStreamEncoders: (cb) => cb(ok({ encoders: [{ name: 'NVIDIA_NVENC_NEW', enabled: true, valid: true }] })) },
+    benchmarking: { onFpsInfoReady: event(), requestFpsInfo: (_, cb) => cb(ok()), stopRequesting() {} },
+    io: { fileExists: (_, cb) => cb(ok({ found: false })) },
+    utils: { openWindowsExplorer: (url, cb) => cb(ok()), placeOnClipboard: (text) => log('copy', text) },
+  };
+})();

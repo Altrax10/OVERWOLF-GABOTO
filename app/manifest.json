@@ -1,0 +1,62 @@
+{
+  "manifest_version": 1,
+  "type": "WebApp",
+  "meta": {
+    "name": "Auto Mute Music",
+    "author": "Ghuftha",
+    "version": "1.0.0",
+    "minimum-overwolf-version": "0.170.0",
+    "description": "Musik diam saat ronde Valorant berjalan, momen bagus tersimpan jadi klip.",
+    "icon": "icons/icon.png",
+    "icon_gray": "icons/icon-gray.png",
+    "launcher_icon": "icons/icon.ico",
+    "window_icon": "icons/icon.png"
+  },
+  "permissions": ["Hotkeys", "GameInfo", "Media", "VideoCaptureSettings", "Streaming", "FileSystem", "Clipboard", "Web"],
+  "data": {
+    "start_window": "background",
+    "extra-objects": {
+      "audio": { "file": "plugins/AutoMuteAudio.dll", "class": "AutoMuteAudio.AudioPlugin" }
+    },
+    "hotkeys": {
+      "save_clip": { "title": "Simpan klip", "action-type": "custom", "default": "F8", "passthrough": true },
+      "screenshot": { "title": "Ambil screenshot", "action-type": "custom", "default": "F7", "passthrough": true },
+      "toggle_mute": { "title": "Nyalakan/matikan auto mute", "action-type": "custom", "default": "Alt+M" },
+      "snooze": { "title": "Tunda auto mute", "action-type": "custom", "default": "Alt+N" },
+      "open_app": { "title": "Buka Auto Mute Music", "action-type": "custom", "default": "Alt+J" }
+    },
+    "windows": {
+      "background": {
+        "file": "windows/background/background.html",
+        "is_background_page": true,
+        "background_optimization": false
+      },
+      "desktop": {
+        "file": "windows/desktop/desktop.html",
+        "desktop_only": true,
+        "native_window": true,
+        "show_in_taskbar": true,
+        "resizable": true,
+        "transparent": false,
+        "keep_window_location": true,
+        "size": { "width": 1180, "height": 760 },
+        "min_size": { "width": 980, "height": 640 }
+      },
+      "toast": {
+        "file": "windows/toast/toast.html",
+        "in_game_only": true,
+        "transparent": true,
+        "resizable": false,
+        "clickthrough": true,
+        "topmost": true,
+        "size": { "width": 340, "height": 76 },
+        "start_position": { "top": 96, "left": 24 }
+      }
+    },
+    "game_targeting": { "type": "dedicated", "game_ids": [21640] },
+    "game_events": [21640],
+    "launch_events": [
+      { "event": "GameLaunch", "event_data": { "game_ids": [21640] }, "start_minimized": true }
+    ]
+  }
+}

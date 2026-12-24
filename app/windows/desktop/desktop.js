@@ -1,0 +1,403 @@
+import { QUALITY } from '../../js/recorder.js';
+import { PRESETS } from '../../js/settings.js';
+
+const app = overwolf.windows.getMainWindow().amm;
+const $ = (selector) => document.querySelector(selector);
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter((c) => c !== null));
+  return node;
+}
+
+// Formatting -----------------------------------------------------------------------------
+
+const decimal = (value, digits = 1) => value.toLocaleString('id-ID', { maximumFractionDigits: digits });
+const UNITS = {
+  ms: (v) => (v === 0 ? 'langsung' : `${decimal(v / 1000, 2)} detik`),
+  s: (v) => `${v} detik`,
+  min: (v) => `${v} menit`,
+  gb: (v) => `${v} GB`,
+};
+const clock = (ms) => {
+  const s = Math.max(0, Math.round((ms ?? 0) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+const when = (time) => new Date(time).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+// Settings controls ----------------------------------------------------------------------
+
+const read = (path) => path.split('.').reduce((value, key) => value[key], app.settings);
+const write = (path, value) => app.updateSettings(path.split('.').reduceRight((inner, key) => ({ [key]: inner }), value));
+
+function paintRange(input) {
+  const share = (input.value - input.min) / (input.max - input.min);
+  input.style.setProperty('--fill', `${share * 100}%`);
+  const output = input.parentElement.querySelector('output');
+  if (output) output.textContent = UNITS[input.dataset.unit](Number(input.value));
+}
+
+for (const input of document.querySelectorAll('[data-set]')) {
+  if (input.type === 'checkbox') input.addEventListener('change', () => write(input.dataset.set, input.checked));
+  else {
+    input.addEventListener('input', () => paintRange(input));
+    input.addEventListener('change', () => write(input.dataset.set, Number(input.value)));
+  }
+}
+for (const group of document.querySelectorAll('[data-choice]')) {
+  group.addEventListener('click', (e) => {
+    if (e.target.value === undefined || e.target === group) return;
+    const number = Number(e.target.value);
+    write(group.dataset.choice, Number.isNaN(number) ? e.target.value : number);
+  });
+}
+
+function renderControls() {
+  for (const input of document.querySelectorAll('[data-set]')) {
+    if (input.type === 'checkbox') input.checked = read(input.dataset.set);
+    else if (document.activeElement !== input || !input.matches(':active')) { input.value = read(input.dataset.set); paintRange(input); }
+  }
+  for (const group of document.querySelectorAll('[data-choice]')) {
+    for (const button of group.children) button.setAttribute('aria-pressed', button.value === String(read(group.dataset.choice)));
+  }
+}
+
+// Music ----------------------------------------------------------------------------------
+
+const PHASES = {
+  menu: 'Menu', agent: 'Pilih agent', shopping: 'Fase belanja', combat: 'Bertarung', dead: 'Mati', roundEnd: 'Ronde selesai', matchEnd: 'Match selesai',
+};
+const BARS = [38, 62, 84, 55, 100, 72, 90, 48, 66];
+
+const columns = Object.entries(PHASES).map(([key, name], index) => {
+  const input = el('input', { type: 'range', min: 0, max: 100, step: 5 });
+  input.setAttribute('aria-label', `Volume musik: ${name}`);
+  const value = el('b');
+  const bars = el('div', { className: 'bars' }, ...BARS.map((_, i) => {
+    const bar = el('i');
+    bar.style.setProperty('--h', BARS[(i + index * 4) % BARS.length]);
+    return bar;
+  }));
+  const node = el('div', { className: 'phase' }, bars, value, el('span', { textContent: name }), input);
+  const paint = (percent) => {
+    node.style.setProperty('--level', percent / 100);
+    node.classList.toggle('silent', percent === 0);
+    value.textContent = percent === 0 ? 'Diam' : `${percent}%`;
+    input.setAttribute('aria-valuetext', value.textContent);
+  };
+  input.addEventListener('input', () => paint(Number(input.value)));
+  input.addEventListener('change', () => app.updateSettings({ mute: { levels: { [key]: input.value / 100 } } }));
+  $('#mixer').append(node);
+  return { key, node, input, paint };
+});
+
+const presetButtons = Object.values(PRESETS).map((preset) => {
+  const button = el('button', { textContent: preset.name, onclick: () => app.updateSettings({ mute: { levels: preset.levels } }) });
+  $('#presets').append(button);
+  return { preset, button };
+});
+
+$('#snooze').onclick = () => app.mute.snooze(app.mute.snoozed ? 0 : app.settings.mute.snoozeMinutes);
+
+function renderMusic() {
+  const { mute, state, situation, settings } = app;
+  const where = PHASES[situation] ?? 'Range';
+  $('#game').textContent = !state.running ? 'Valorant belum dibuka' : app.eventsReady ? `Valorant: ${where}` : 'Valorant: menunggu data game';
+
+  let title; let detail;
+  if (!settings.mute.enabled) { title = 'Auto mute mati'; detail = 'Musik tidak diatur sampai kamu menyalakannya lagi.'; }
+  else if (mute.snoozed) { title = 'Auto mute ditunda'; detail = `Jalan lagi pukul ${new Date(mute.snoozedUntil).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}.`; }
+  else if (!state.running) { title = 'Siap menunggu Valorant'; detail = 'Musik jalan seperti biasa. Pengaturan mulai begitu game dibuka.'; }
+  else if (mute.level === 0) { title = 'Musik diam'; detail = `Fase sekarang: ${where}.`; }
+  else { title = `Musik ${Math.round(mute.level * 100)}%`; detail = `Fase sekarang: ${where}.`; }
+  $('#status').textContent = title;
+  $('#status-detail').textContent = detail;
+  $('#snooze').textContent = mute.snoozed ? 'Jalankan lagi' : `Tunda ${settings.mute.snoozeMinutes} menit`;
+  $('#snooze').disabled = !settings.mute.enabled;
+
+  for (const { key, node, input, paint } of columns) {
+    node.classList.toggle('live', key === situation);
+    if (input.matches(':active')) continue;
+    const percent = Math.round(settings.mute.levels[key] * 100);
+    input.value = percent;
+    paint(percent);
+  }
+  for (const { preset, button } of presetButtons) {
+    button.setAttribute('aria-pressed', Object.entries(preset.levels).every(([k, v]) => settings.mute.levels[k] === v));
+  }
+}
+
+const APP_NAMES = {
+  spotify: 'Spotify', chrome: 'Google Chrome', msedge: 'Microsoft Edge', firefox: 'Firefox', brave: 'Brave', opera: 'Opera',
+  vivaldi: 'Vivaldi', arc: 'Arc', applemusic: 'Apple Music', itunes: 'iTunes', vlc: 'VLC', musicbee: 'MusicBee',
+  foobar2000: 'foobar2000', aimp: 'AIMP', tidal: 'TIDAL', deezer: 'Deezer', discord: 'Discord',
+};
+const ALWAYS_SHOWN = ['spotify', 'chrome', 'msedge'];
+const NEVER_SHOWN = /^(valorant|overwolf|ow-obs|riotclient)/;
+let mixerApps = [];
+
+async function refreshApps() {
+  if ($('[data-view=music]').hidden) return;
+  mixerApps = await app.audio.listApps();
+  renderApps();
+}
+
+function renderApps() {
+  const list = $('#apps');
+  if (list.contains(document.activeElement)) return; // Do not close an open menu.
+  const live = new Map(mixerApps.map((a) => [a.process, a]));
+  const names = [...new Set([...live.keys(), ...ALWAYS_SHOWN])].filter((n) => !NEVER_SHOWN.test(n));
+  names.sort((a, b) => (live.get(b)?.active ?? false) - (live.get(a)?.active ?? false) || a.localeCompare(b));
+  list.replaceChildren(...names.map((name) => {
+    const label = APP_NAMES[name] ?? name;
+    const select = el('select', {}, ...[['mute', 'Diamkan'], ['pause', 'Jeda'], ['off', 'Biarkan']].map(([value, text]) => el('option', { value, textContent: text })));
+    select.value = app.settings.mute.apps[name] ?? 'off';
+    select.setAttribute('aria-label', label);
+    select.onchange = () => { app.updateSettings({ mute: { apps: { [name]: select.value } } }); select.blur(); };
+    return el('li', {}, el('span', { textContent: label }), live.get(name)?.active ? el('small', { textContent: 'sedang bersuara' }) : null, select);
+  }));
+}
+
+// Clips ----------------------------------------------------------------------------------
+
+const FILTERS = {
+  all: ['Semua', () => true],
+  favorite: ['Favorit', (c) => c.favorite],
+  multi: ['3K ke atas', (c) => c.kills >= 3],
+  manual: ['Manual', (c) => c.tags.includes('Manual')],
+  match: ['Match', (c) => c.kind === 'match'],
+  image: ['Screenshot', (c) => c.kind === 'image'],
+};
+const STAR = '<svg viewBox="0 0 20 20"><path d="M10 2l2.4 5.2 5.600.700-4.200 3.900 1.200 5.600L10 14.600l-5 2.800 1.200-5.600L2 7.900l5.600-.700z"/></svg>';
+let filter = 'all';
+let drawnClips = null;
+
+for (const [key, [name]] of Object.entries(FILTERS)) {
+  $('#filters').append(el('button', { textContent: name, value: key, onclick: () => { filter = key; renderClips(); } }));
+}
+
+const clipTitle = (clip) => clip.title || clip.tags.join(', ');
+
+function renderClips() {
+  for (const button of $('#filters').children) button.setAttribute('aria-pressed', button.value === filter);
+  const signature = filter + JSON.stringify(app.library.clips);
+  if (signature === drawnClips) return;
+  drawnClips = signature;
+
+  const clips = app.library.clips.filter(FILTERS[filter][1]);
+  $('#clips').replaceChildren(...clips.map((clip) => {
+    const thumb = el('div', { className: 'thumb' }, clip.map ?? 'Valorant');
+    if (clip.thumbnail) thumb.append(el('img', { src: clip.thumbnail, alt: '', loading: 'lazy', onerror: (e) => e.target.remove() }));
+    if (clip.kind !== 'image') thumb.append(el('em', { textContent: clock(clip.duration) }));
+    if (clip.favorite) thumb.append(el('u', { innerHTML: STAR }));
+    return el('button', { className: 'clip', onclick: () => openPlayer(clip.id) },
+      thumb, el('strong', { textContent: clipTitle(clip) }),
+      el('small', { textContent: [clip.agent, clip.map, when(clip.createdAt)].filter(Boolean).join(' · ') }));
+  }));
+  const none = app.library.clips.length === 0;
+  $('#clips-empty').hidden = clips.length > 0;
+  $('#clips-empty h2').textContent = none ? 'Belum ada klip' : 'Tidak ada klip di sini';
+  $('#clips-empty p').textContent = none
+    ? 'Main satu match, atau masuk ke Range dan tekan tombol simpan klip untuk mencoba.'
+    : 'Pilih Semua untuk melihat klip lainnya.';
+  refreshStorage();
+}
+
+async function refreshStorage() {
+  const used = await app.library.usedGb();
+  $('#storage').textContent = `${decimal(used)} dari ${app.settings.clips.maxGb} GB terpakai`;
+}
+
+// Player ---------------------------------------------------------------------------------
+
+const player = $('#player');
+const video = $('#video');
+let openClip = null;
+
+const findClip = () => app.library.clips.find((c) => c.id === openClip);
+
+function openPlayer(id) {
+  openClip = id;
+  const clip = findClip();
+  const image = clip.kind === 'image';
+  video.hidden = $('#trim').hidden = image;
+  $('#still').hidden = !image;
+  if (image) $('#still').src = clip.url;
+  else {
+    video.src = clip.url;
+    setTrimLength((clip.duration ?? 0) / 1000);
+    video.play().catch(() => {});
+  }
+  $('#title').value = clipTitle(clip);
+  $('#delete').classList.remove('sure');
+  $('#delete').textContent = image ? 'Hapus dari daftar' : 'Hapus';
+  renderFavorite();
+  if (!player.open) player.showModal();
+}
+
+function setTrimLength(seconds) {
+  $('#from').max = $('#to').max = seconds;
+  $('#from').value = 0;
+  $('#to').value = seconds;
+  paintTrim();
+}
+
+function paintTrim() {
+  const from = Number($('#from').value); const to = Number($('#to').value); const max = Number($('#to').max) || 1;
+  const bar = $('.track i');
+  bar.style.left = `${from / max * 100}%`;
+  bar.style.right = `${100 - to / max * 100}%`;
+  $('#trim-text').textContent = `${clock(from * 1000)} sampai ${clock(to * 1000)}`;
+  $('#cut').disabled = to - from < 1 || (from === 0 && to === Number($('#to').max));
+}
+
+const renderFavorite = () => { $('#favorite').textContent = findClip().favorite ? 'Hapus favorit' : 'Jadikan favorit'; };
+
+// The file knows its own length better than the saved entry does.
+video.addEventListener('loadedmetadata', () => { if (Number.isFinite(video.duration)) setTrimLength(video.duration); });
+$('#from').oninput = (e) => {
+  e.target.value = Math.min(e.target.value, $('#to').value - 1);
+  video.currentTime = e.target.value;
+  paintTrim();
+};
+$('#to').oninput = (e) => {
+  e.target.value = Math.max(e.target.value, Number($('#from').value) + 1);
+  video.currentTime = e.target.value;
+  paintTrim();
+};
+$('#cut').onclick = async () => {
+  $('#cut').disabled = true;
+  $('#cut').textContent = 'Memotong...';
+  const result = await app.library.trim(openClip, $('#from').value * 1000, $('#to').value * 1000);
+  $('#cut').textContent = 'Simpan potongan';
+  app.changed();
+  if (result.success) openPlayer(result.clip.id);
+  else { player.close(); app.fail(`Potongan gagal disimpan: ${result.error}`); }
+};
+$('#title').onchange = (e) => { app.library.update(openClip, { title: e.target.value.trim() }); app.changed(); };
+$('#favorite').onclick = () => { app.library.update(openClip, { favorite: !findClip().favorite }); renderFavorite(); app.changed(); };
+$('#folder').onclick = () => overwolf.utils.openWindowsExplorer(findClip().url, () => {});
+$('#copy').onclick = () => {
+  overwolf.utils.placeOnClipboard(findClip().path ?? findClip().url);
+  $('#copy').textContent = 'Tersalin';
+  setTimeout(() => { $('#copy').textContent = 'Salin lokasi file'; }, 1500);
+};
+$('#delete').onclick = async () => {
+  if (!$('#delete').classList.contains('sure')) {
+    $('#delete').classList.add('sure');
+    $('#delete').textContent = 'Yakin hapus?';
+    return;
+  }
+  video.removeAttribute('src');
+  video.load(); // Releases the file, or Windows refuses to delete it.
+  const result = await app.library.remove(openClip);
+  player.close();
+  if (result.success) app.changed();
+  else app.fail(`Klip gagal dihapus: ${result.error}`);
+};
+$('#player-close').onclick = () => player.close();
+player.addEventListener('close', () => { video.pause(); video.removeAttribute('src'); video.load(); });
+
+// Recorder -------------------------------------------------------------------------------
+
+function renderRecorder() {
+  const { recorder, settings } = app;
+  $('#rec-status').textContent = !settings.clips.enabled ? 'Perekam mati' : recorder.on ? 'Merekam ke memori' : 'Perekam siap';
+  const { encoder } = recorder;
+  const perMinute = decimal(QUALITY[settings.clips.quality].kbps * 60 / 8 / 1000, 0);
+  const chip = !encoder ? '' : encoder.software
+    ? ' Kartu grafismu tidak punya perekam bawaan, jadi prosesor yang bekerja. Pakai Ringan 30 fps.'
+    : ` Perekaman dikerjakan ${encoder.label} di kartu grafis.`;
+  $('#rec-detail').textContent = `Menyala dari pilih agent sampai match selesai. Sekitar ${perMinute} MB per menit klip.${chip}`;
+  renderFps();
+}
+
+const FPS_STEPS = {
+  ready: 'Kembali ke Range sekarang. Tes mulai dalam 10 detik.',
+  off: 'Mengukur tanpa perekam...',
+  on: 'Mengukur dengan perekam...',
+};
+
+function renderFps() {
+  const test = app.fpsTest;
+  const nodes = [];
+  if (!test) nodes.push(el('p', { className: 'hint', textContent: 'Merekam selalu memakai sedikit tenaga kartu grafis. Ukur berapa di PC-mu: masuk ke Range, mulai tes, lalu kembali ke game sekitar satu menit.' }));
+  else if (test.step !== 'done') nodes.push(el('p', { textContent: FPS_STEPS[test.step] }));
+  else if (!test.success) nodes.push(el('p', { textContent: test.error }));
+  else {
+    const top = Math.max(test.off, test.on);
+    const row = (name, fps) => {
+      const bar = el('i');
+      bar.style.setProperty('--w', `${fps / top * 100}%`);
+      return [el('span', { textContent: name }), bar, el('b', { textContent: `${decimal(fps, 0)} FPS` })];
+    };
+    const drop = (test.off - test.on) / test.off * 100;
+    nodes.push(el('div', { className: 'result' }, ...row('Tanpa perekam', test.off), ...row('Dengan perekam', test.on)),
+      el('p', { textContent: drop >= 1 ? `Perekam memakan ${decimal(drop)}% FPS.` : 'Tidak ada penurunan FPS yang terukur.' }));
+  }
+  if (!test || test.step === 'done') nodes.push(el('button', { className: 'button', textContent: test ? 'Tes lagi' : 'Mulai tes FPS', onclick: () => app.runFpsTest() }));
+  $('#fps').replaceChildren(...nodes);
+}
+
+// Hotkeys --------------------------------------------------------------------------------
+
+let listening = null;
+
+function renderHotkeys() {
+  overwolf.settings.hotkeys.get((result) => {
+    if (!result.success) return;
+    $('#hotkeys').replaceChildren(...result.globals.map((hotkey) => {
+      const button = el('button', { className: 'button key', textContent: hotkey.IsUnassigned ? 'Belum diisi' : hotkey.binding });
+      button.setAttribute('aria-label', `${hotkey.title}: ${button.textContent}`);
+      button.onclick = () => { listening = hotkey.name; button.classList.add('listening'); button.textContent = 'Tekan tombol'; };
+      return el('li', {}, el('span', { textContent: hotkey.title }), button);
+    }));
+  });
+}
+
+addEventListener('keydown', (e) => {
+  if (!listening || ['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
+  e.preventDefault();
+  const name = listening;
+  listening = null;
+  if (e.key === 'Escape') { renderHotkeys(); return; }
+  overwolf.settings.hotkeys.assign({ name, modifiers: { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey }, virtualKey: e.keyCode }, (result) => {
+    if (!result.success) app.fail(`Tombol tidak bisa dipakai: ${result.error}`);
+    renderHotkeys();
+  });
+});
+
+// Window ---------------------------------------------------------------------------------
+
+for (const button of document.querySelectorAll('nav button')) {
+  button.onclick = () => {
+    document.querySelector('nav [aria-current]').removeAttribute('aria-current');
+    button.setAttribute('aria-current', 'page');
+    for (const view of document.querySelectorAll('[data-view]')) view.hidden = view.dataset.view !== button.dataset.page;
+    $('main').scrollTop = 0;
+    if (button.dataset.page === 'settings') renderHotkeys();
+    if (button.dataset.page === 'music') refreshApps();
+  };
+}
+
+function render() {
+  $('#error').hidden = !app.lastError;
+  $('#error p').textContent = app.lastError?.message ?? '';
+  renderControls();
+  renderMusic();
+  renderClips();
+  renderRecorder();
+}
+
+$('#dismiss').onclick = () => app.dismissError();
+overwolf.windows.getCurrentWindow(({ window: self }) => {
+  $('#titlebar').onmousedown = (e) => { if (!e.target.closest('button')) overwolf.windows.dragMove(self.id); };
+  $('#minimize').onclick = () => overwolf.windows.minimize(self.id);
+  $('#close').onclick = () => overwolf.windows.close(self.id);
+});
+
+const unsubscribe = app.subscribe(render);
+addEventListener('beforeunload', unsubscribe);
+render();
+refreshApps();
+setInterval(refreshApps, 4000);
