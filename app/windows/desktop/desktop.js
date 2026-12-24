@@ -119,7 +119,7 @@ function renderMusic() {
   else if (mute.level === 0) { title = 'Musik diam'; detail = `Fase sekarang: ${where}.`; }
   else { title = `Musik ${Math.round(mute.level * 100)}%`; detail = `Fase sekarang: ${where}.`; }
   const working = settings.mute.enabled && !mute.snoozed;
-  $('#hero').dataset.state = !working ? 'off' : state.running && mute.level === 0 ? 'silent' : 'playing';
+  document.body.dataset.state = $('#hero').dataset.state = !working ? 'off' : state.running && mute.level === 0 ? 'silent' : 'playing';
   $('#wave').style.setProperty('--level', working && state.running ? mute.level : 1);
   $('#status').textContent = title;
   $('#status-detail').textContent = detail;

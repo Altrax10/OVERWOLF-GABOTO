@@ -35,7 +35,7 @@ await page.goto('http://app/windows/desktop/desktop.html');
 // This PC refuses app-only sound, as some do: the recorder must find settings that work.
 await page.evaluate(() => { mock.rejects = (s) => Boolean(s.settings.audio.game.filtered_capture); });
 
-const shot = (name) => (shots ? page.screenshot({ path: join(shots, `${name}.png`) }) : null);
+const shot = async (name) => { if (shots) { await wait(500); await page.screenshot({ path: join(shots, `${name}.png`) }); } };
 const game = (fn, arg) => page.evaluate(fn, arg);
 const status = () => page.textContent('#status');
 const levels = () => game(() => mock.calls.filter((c) => c[0] === 'setLevel').map((c) => c[1]));
@@ -76,6 +76,7 @@ assert.equal((await levels()).at(-1), 1);
 assert.equal(await status(), 'Musik 100%');
 await wait(500);
 await shot('music-playing');
+assert.equal(await page.evaluate(() => document.getAnimations().length), 0, 'nothing keeps moving, so the overlay costs nothing at rest');
 assert.equal(await game(() => mock.calls.some((c) => c[0] === 'window' && c[1] === 'toast')), true, 'toast after death');
 
 // Hotkeys.
