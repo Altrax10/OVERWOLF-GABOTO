@@ -5,7 +5,7 @@ import { ClipDirector } from '../../js/clip-director.js';
 import { measureFps } from '../../js/fps-test.js';
 import { Library } from '../../js/library.js';
 import { MuteEngine } from '../../js/mute-engine.js';
-import { Recorder } from '../../js/recorder.js';
+import { Recorder, gameSize } from '../../js/recorder.js';
 import { loadSettings, merge, saveSettings } from '../../js/settings.js';
 import { FEATURES, VALORANT_ID, applyEvent, applyInfo, initialState, mapName, situationOf } from '../../js/valorant.js';
 
@@ -40,12 +40,12 @@ class App {
       onVideo: (video) => this.#saved(video),
       onError: (message) => this.fail(message),
       onState: () => this.changed(),
-    }, { storage: localStorage });
+    }, { storage: localStorage, size: () => this.gameSize });
     this.director = new ClipDirector(this.recorder, this.settings.clips);
   }
 
   async start() {
-    overwolf.games.onGameInfoUpdated.addListener((e) => { if (e.runningChanged || e.gameChanged) this.#gameChanged(e.gameInfo); });
+    overwolf.games.onGameInfoUpdated.addListener((e) => { if (e.runningChanged || e.gameChanged || e.resolutionChanged) this.#gameChanged(e.gameInfo); });
     overwolf.games.events.onInfoUpdates2.addListener((e) => this.#info(e.info));
     overwolf.games.events.onNewEvents.addListener((e) => e.events.forEach((event) => this.#event(event)));
     overwolf.settings.hotkeys.onPressed.addListener((e) => this.#hotkey(e.name));
@@ -55,6 +55,7 @@ class App {
       if (e.window_name === 'desktop' && e.window_state_ex === 'closed' && !this.state.running) this.quit();
     });
 
+    addEventListener('beforeunload', () => this.audio.setLevel(1, 0));
     this.audioReady = await this.audio.connect();
     if (!this.audioReady) this.fail('Plugin audio tidak termuat, jadi auto mute tidak jalan. Buka ulang aplikasinya.');
     overwolf.games.getRunningGameInfo((game) => this.#gameChanged(game));
@@ -74,6 +75,8 @@ class App {
       try { listener(); } catch { this.listeners.delete(listener); } // Its window was closed.
     }
   }
+
+  get gameSize() { return gameSize(this.game); }
 
   get situation() { return situationOf(this.state); }
 
@@ -157,6 +160,27 @@ class App {
     this.audioTest = null;
   }
 
+  /** For music that stays silent: full volume in Windows, then Gaboto's own level on top. */
+  async repairVolumes() {
+    this.#endAudioTest();
+    this.mute.cancelPending();
+    // Spotify may write its old volume back shortly after.
+    for (const wait of [0, 1000, 2000]) {
+      await new Promise((r) => setTimeout(r, wait));
+      await this.audio.repair();
+    }
+    this.mute.setSettings(this.settings.mute);
+  }
+
+  async report() {
+    const apps = (await this.audio.listApps()).map((a) => `${a.process} ${Math.round(a.volume * 100)}%${a.active ? ' bersuara' : ''}`);
+    return [
+      await this.recorder.report(),
+      `Musik: situasi ${this.situation}, tingkat ${this.mute.level}, auto mute ${this.settings.mute.enabled ? 'menyala' : 'mati'}`,
+      `Mixer Windows: ${apps.join(', ') || 'kosong'}`,
+    ].join('\n');
+  }
+
   saveClipNow() { this.#hotkey('save_clip'); }
 
   async #freeSpace() {
@@ -198,7 +222,12 @@ class App {
 
   #gameChanged(game) {
     const running = Boolean(game?.isRunning) && Math.floor(game.id / 10) === VALORANT_ID;
+    const before = JSON.stringify(this.gameSize);
     this.game = running ? game : null;
+    if (running && this.gameSize && JSON.stringify(this.gameSize) !== before) {
+      this.recorder.noteGame(`ukuran game ${game.width}x${game.height}, logis ${game.logicalWidth}x${game.logicalHeight}`);
+      if (this.recorder.wantOn && this.settings.clips.resolution === 'game') this.recorder.restart(this.settings.clips);
+    }
     if (running === this.state.running) return;
     this.#setState({ ...initialState(), running });
     if (running) {

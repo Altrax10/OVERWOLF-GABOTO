@@ -20,7 +20,10 @@ namespace AutoMuteAudio
         readonly AutoResetEvent wake = new AutoResetEvent(false);
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly CoreAudioBackend audio = new CoreAudioBackend();
-        DuckEngine engine;
+        readonly DuckEngine engine;
+        /// <summary>The app calls at least every ten seconds while music is turned down.</summary>
+        const int AbandonedMs = 150000;
+        long lastCall;
 
         public AudioPlugin()
         {
@@ -28,6 +31,26 @@ namespace AutoMuteAudio
             var worker = new Thread(Run) { IsBackground = true, Name = "AutoMuteAudio" };
             worker.SetApartmentState(ApartmentState.MTA);
             worker.Start();
+            // Overwolf can quit in the middle of a round. Music must not stay silent after that.
+            AppDomain.CurrentDomain.ProcessExit += (s, e) => LetGo();
+            AppDomain.CurrentDomain.DomainUnload += (s, e) => LetGo();
+        }
+
+        void LetGo()
+        {
+            if (!Monitor.TryEnter(engine, 1000)) return;
+            try { engine.Release(); }
+            catch (Exception) { }
+            finally { Monitor.Exit(engine); }
+        }
+
+        /// <summary>Tells the plugin that the app is still there.</summary>
+        public void ping(Action<object> callback) { Post(callback, () => null); }
+
+        /// <param name="processes">"spotify;chrome"</param>
+        public void heal(string processes, Action<object> callback)
+        {
+            Post(callback, () => { engine.Heal((processes ?? "").Split(';')); return null; });
         }
 
         /// <summary>Lists apps in the volume mixer: {success, apps:[{process, volume, active}]}.</summary>
@@ -38,7 +61,7 @@ namespace AutoMuteAudio
                 var apps = audio.GetSessions().Cast<CoreAudioBackend.Session>()
                     .GroupBy(s => s.Process)
                     .Select(g => "{\"process\":" + Quote(g.Key)
-                        + ",\"volume\":" + Number(g.Max(s => s.Volume))
+                        + ",\"volume\":" + Number(g.Max(s => s.Muted ? 0 : s.Volume))
                         + ",\"active\":" + (g.Any(s => s.Active) ? "true" : "false") + "}");
                 return "\"apps\":[" + string.Join(",", apps) + "]";
             });
@@ -86,9 +109,16 @@ namespace AutoMuteAudio
                 {
                     Action job;
                     lock (gate) { if (jobs.Count == 0) break; job = jobs.Dequeue(); }
-                    job();
+                    lock (engine) job();
                 }
-                try { wait = engine.Tick(clock.ElapsedMilliseconds); }
+                try
+                {
+                    lock (engine)
+                    {
+                        if (engine.Holding && clock.ElapsedMilliseconds - lastCall > AbandonedMs) engine.Release();
+                        wait = engine.Tick(clock.ElapsedMilliseconds);
+                    }
+                }
                 catch (Exception) { wait = 2000; } // Output device unplugged mid-fade: try again.
             }
         }
@@ -98,6 +128,7 @@ namespace AutoMuteAudio
             lock (gate) jobs.Enqueue(() =>
             {
                 string result;
+                lastCall = clock.ElapsedMilliseconds;
                 try
                 {
                     var body = work();

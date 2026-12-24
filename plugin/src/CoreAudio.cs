@@ -80,6 +80,12 @@ namespace AutoMuteAudio
                 };
             }
 
+            public bool Muted
+            {
+                get { return volume.GetMute(out var muted) == 0 && muted; }
+                set { volume.SetMute(value, ref context); }
+            }
+
             public float Volume
             {
                 get { return volume.GetMasterVolume(out var level) == 0 ? level : 0; }
@@ -148,6 +154,8 @@ namespace AutoMuteAudio
         {
             [PreserveSig] int SetMasterVolume(float level, ref Guid context);
             [PreserveSig] int GetMasterVolume(out float level);
+            [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool muted, ref Guid context);
+            [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool muted);
         }
     }
 }

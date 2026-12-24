@@ -10,6 +10,7 @@ namespace AutoMuteAudio
         string Id { get; }
         string Process { get; }
         float Volume { get; set; }
+        bool Muted { get; set; }
     }
 
     public interface IAudioBackend
@@ -34,7 +35,22 @@ namespace AutoMuteAudio
         public const int Idle = -1;
         const int FadeStepMs = 30;
         const int WatchMs = 2000;
-        const float UserChange = 0.02f;
+        /// <summary>
+        /// Back at full volume an app is watched a little longer. Spotify ties its own slider to the
+        /// mixer and may still write back a volume from the middle of our fade.
+        /// </summary>
+        const int GuardMs = 1500;
+        const int GuardStepMs = 300;
+        /// <summary>Players round the volume. Correcting less than this would only start a tug of war.</summary>
+        const float Rounding = 0.02f;
+        /// <summary>A volume this low was left behind by an interrupted fade. Nobody plays music at 2%.</summary>
+        const float LeftBehind = 0.05f;
+
+        /// <summary>
+        /// Spotify keeps its slider equal to its mixer volume, so a fade drags the slider along and can
+        /// leave it at zero. It is switched in one step, and silenced without touching its volume.
+        /// </summary>
+        static readonly HashSet<string> NoFade = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "spotify" };
 
         sealed class AppState
         {
@@ -42,6 +58,7 @@ namespace AutoMuteAudio
             public float? KnownBase;
             public double Factor = 1, From = 1, Target = 1;
             public long FadeStart;
+            public long? FullSince;
             public int FadeMs;
             public bool PauseWhenSilent, PausedByUs, PauseTried;
 
@@ -105,29 +122,64 @@ namespace AutoMuteAudio
             foreach (var entry in apps.ToList())
             {
                 var app = entry.Value;
+                var fading = !app.Settled || app.Factor == 0;
                 if (!app.Settled)
                 {
                     double t = app.FadeMs <= 0 ? 1 : (double)(now - app.FadeStart) / app.FadeMs;
                     app.Factor = t >= 1 ? app.Target : app.From + (app.Target - app.From) * Math.Max(0, t);
                 }
-                Write(entry.Key, app);
+                Write(entry.Key, app, fading ? 0.0005f : Rounding);
 
                 if (app.Factor == 0 && app.PauseWhenSilent && !app.PauseTried)
                 {
                     app.PauseTried = true;
                     app.PausedByUs = media.TryPause(entry.Key);
                 }
-                if (app.Factor == 1 && app.Target == 1) apps.Remove(entry.Key);
+                if (app.Factor < 1 || app.Target < 1) app.FullSince = null;
+                else if (app.FullSince == null) app.FullSince = now;
+                else if (now - app.FullSince >= GuardMs) apps.Remove(entry.Key);
             }
             if (apps.Count == 0) { cached = new List<IVolumeSession>(); return Idle; }
-            return apps.Values.All(a => a.Settled) ? WatchMs : FadeStepMs;
+            if (!apps.Values.All(a => a.Settled)) return FadeStepMs;
+            return apps.Values.Any(a => a.FullSince.HasValue) ? GuardStepMs : WatchMs;
         }
 
-        /// <summary>Puts volumes back that an earlier run left turned down (after a crash).</summary>
+        /// <summary>Sets volumes for good, and forgets what was known about those apps.</summary>
         public void Restore(IDictionary<string, float> volumes)
         {
             foreach (var session in audio.GetSessions())
-                if (volumes.TryGetValue(session.Process, out var volume)) session.Volume = volume;
+            {
+                if (!volumes.TryGetValue(session.Process, out var volume)) continue;
+                session.Volume = volume;
+                session.Muted = false;
+            }
+            foreach (var process in volumes.Keys) apps.Remove(process);
+        }
+
+        /// <summary>Makes apps audible that were left silent, without touching a volume that looks chosen.</summary>
+        public void Heal(ICollection<string> processes)
+        {
+            foreach (var session in audio.GetSessions())
+            {
+                if (!processes.Contains(session.Process, StringComparer.OrdinalIgnoreCase)) continue;
+                session.Volume = Healthy(session.Volume);
+                session.Muted = false;
+            }
+        }
+
+        public bool Holding { get { return apps.Count > 0; } }
+
+        /// <summary>Gives every app its own volume back at once, for when nobody is left to do it later.</summary>
+        public void Release()
+        {
+            cached = audio.GetSessions();
+            foreach (var entry in apps)
+            {
+                if (entry.Value.PausedByUs) media.TryPlay(entry.Key);
+                entry.Value.Factor = 1;
+                Write(entry.Key, entry.Value, 0.0005f);
+            }
+            apps.Clear();
         }
 
         void Retarget(string process, AppState app, double level, int fadeMs, long now)
@@ -142,18 +194,21 @@ namespace AutoMuteAudio
             app.From = app.Factor;
             app.Target = level;
             app.FadeStart = now;
-            app.FadeMs = fadeMs;
+            app.FadeMs = NoFade.Contains(process) ? 0 : fadeMs;
         }
+
+        static float Healthy(float volume) { return volume < LeftBehind ? 1 : volume; }
 
         void LearnBases(string process, AppState app)
         {
-            foreach (var session in SessionsOf(process)) app.Bases[session.Id] = session.Volume;
+            foreach (var session in SessionsOf(process)) app.Bases[session.Id] = Healthy(session.Volume);
             if (app.Bases.Count > 0) app.KnownBase = app.Bases.Values.Max();
         }
 
         /// <summary>
-        /// Re-reads the mixer: picks up new sessions (a song that starts mid-round) and keeps
-        /// volume changes the user made by hand while the app was turned down.
+        /// Re-reads the mixer to pick up new sessions, such as a song that starts mid-round. The volume of
+        /// a known session is never learnt again while we hold it down: a player that writes an old value
+        /// back looks the same as a user moving the slider, and learning it would turn the music down for good.
         /// </summary>
         void Refresh(long now)
         {
@@ -166,27 +221,25 @@ namespace AutoMuteAudio
                     if (!app.Bases.TryGetValue(session.Id, out var known))
                     {
                         // Windows reopens an app at its last volume, which may be our turned-down one.
-                        app.Bases[session.Id] = app.KnownBase ?? session.Volume;
-                    }
-                    else if (app.Settled && app.Factor < 1
-                             && Math.Abs(session.Volume - known * app.Factor) > UserChange)
-                    {
-                        app.Bases[session.Id] = app.Factor > 0
-                            ? (float)Math.Min(1, session.Volume / app.Factor)
-                            : session.Volume;
+                        app.Bases[session.Id] = app.KnownBase ?? Healthy(session.Volume);
                     }
                 }
                 if (app.Bases.Count > 0) app.KnownBase = app.Bases.Values.Max();
             }
         }
 
-        void Write(string process, AppState app)
+        void Write(string process, AppState app, float tolerance)
         {
             foreach (var session in SessionsOf(process))
             {
                 if (!app.Bases.TryGetValue(session.Id, out var original)) continue;
-                var volume = (float)(original * app.Factor);
-                if (Math.Abs(session.Volume - volume) > 0.0005f) session.Volume = volume;
+                // Silence is the mute switch, with the user's own volume kept underneath. Whatever goes
+                // wrong after that, the volume itself is never lost.
+                var silent = app.Factor == 0;
+                if (silent && !session.Muted) session.Muted = true;
+                var volume = silent ? original : (float)(original * app.Factor);
+                if (Math.Abs(session.Volume - volume) > tolerance) session.Volume = volume;
+                if (!silent && session.Muted) session.Muted = false;
             }
         }
 

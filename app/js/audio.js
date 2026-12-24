@@ -1,6 +1,8 @@
 /** Talks to the audio plugin, and keeps a safety copy of the user's own volumes. */
 
 const JOURNAL = 'gaboto.originalVolumes';
+/** While music is turned down the plugin wants to hear from us, or it gives the volumes back by itself. */
+const PING_MS = 10000;
 
 export class Audio {
   constructor(overwolf, storage) {
@@ -9,6 +11,7 @@ export class Audio {
     this.plugin = null;
     this.apps = {};
     this.forget = null;
+    this.pinging = null;
   }
 
   /** Loads the plugin. If the last run ended with music turned down, brings it back. */
@@ -22,10 +25,17 @@ export class Audio {
       await this.#call('restore', Object.entries(left).map(([app, volume]) => `${app}=${volume}`).join(';'));
     }
     this.storage.removeItem(JOURNAL);
+    // Also without that copy, which is lost when Gaboto is removed in the middle of a round.
+    await this.#call('heal', this.#controlled().join(';'));
     return true;
   }
 
   setApps(apps) { this.apps = apps; }
+
+  /** Puts apps that Gaboto controls back at 100% in the Windows mixer, whatever was remembered about them. */
+  repair() { return this.#call('restore', this.#controlled().map((p) => `${p}=1`).join(';')); }
+
+  #controlled() { return Object.keys(this.apps).filter((p) => this.apps[p] !== 'off'); }
 
   /** @param {'mute'|'pause'} [override] Replaces what each app does at level 0. */
   async setLevel(level, fadeMs, override = null) {
@@ -33,6 +43,8 @@ export class Audio {
       .map(([app, action]) => `${app}:${override ?? action}`).join(';');
     const result = await this.#call('setLevel', targets, level, fadeMs);
     if (!result.success) return result;
+    clearInterval(this.pinging);
+    this.pinging = level < 1 ? setInterval(() => this.#call('ping'), PING_MS) : null;
     clearTimeout(this.forget);
     if (level < 1) this.storage.setItem(JOURNAL, JSON.stringify(result.originals));
     // Until the fade is over the mixer still holds a turned-down volume.

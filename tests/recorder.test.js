@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Audio } from '../app/js/audio.js';
 import { Library } from '../app/js/library.js';
-import { Recorder, captureSettings, readCapabilities, reasonOf, usableEncoders } from '../app/js/recorder.js';
+import { Recorder, captureSettings, readCapabilities, reasonOf, usableEncoders, bitrateMbps, gameSize } from '../app/js/recorder.js';
 import { DEFAULTS, loadSettings } from '../app/js/settings.js';
 
 const storage = (initial = {}) => {
@@ -80,7 +80,7 @@ test('records only the game sound, where Windows can do that', () => {
 
 test('higher FPS gets more bitrate, and each fallback asks for less', () => {
   const video = (step) => captureSettings(clips({ fps: 120 }), pc(), 'x', step).settings.video;
-  assert.deepEqual([video(0).fps, video(0).max_kbps, video(0).encoder.config.preset], [120, 12000, 'HIGH_PERFORMANCE']);
+  assert.deepEqual([video(0).fps, video(0).max_kbps, video(0).encoder.config.preset], [120, 20000, 'HIGH_PERFORMANCE']);
   assert.equal(video(1).encoder.config, undefined);
   assert.equal(video(2).override_overwolf_setting, undefined);
   assert.deepEqual([video(3).fps, video(3).encoder.name], [60, 'X264']);
@@ -214,6 +214,8 @@ test('storage limit deletes the oldest clips but never favorites', async () => {
 test('volumes left turned down by a crash are restored at the next start', async () => {
   const calls = [];
   const plugin = {
+    heal: (names, cb) => cb('{"success":true}'),
+    ping: (cb) => cb('{"success":true}'),
     restore: (v, cb) => { calls.push(v); cb('{"success":true}'); },
     setLevel: (t, l, f, cb) => { calls.push(`${t} ${l}`); cb('{"success":true,"originals":{"spotify":0.6}}'); },
   };
@@ -224,6 +226,7 @@ test('volumes left turned down by a crash are restored at the next start', async
   audio.setApps({ spotify: 'mute', chrome: 'pause', vlc: 'off' });
   await audio.setLevel(0, 400);
   assert.equal(calls[0], 'spotify:mute;chrome:pause 0');
+  clearInterval(audio.pinging);
   await new Audio(ow, store).connect(); // The app starts again after a crash.
   assert.equal(calls[1], 'spotify=0.6');
   assert.equal(store.getItem('gaboto.originalVolumes'), null);
@@ -234,4 +237,22 @@ test('an older or broken save still loads with defaults', () => {
   assert.equal(s.mute.fadeInMs, 50);
   assert.equal(s.mute.levels.combat, 0);
   assert.equal(loadSettings(storage({ 'gaboto.settings': '{oops' })).clips.pastSeconds, 30);
+});
+
+test('"same as the game" records real pixels, not the size after Windows scaling', () => {
+  const size = gameSize({ width: 2560, height: 1440, logicalWidth: 2048, logicalHeight: 1152 });
+  const { video } = captureSettings(clips({ resolution: 'game', fps: 120 }), pc(), 'Klip', 0, size).settings;
+  assert.deepEqual([video.width, video.height, video.base_frame_size_source], [2560, 1440, undefined]);
+  assert.ok(video.max_kbps > bitrateMbps(clips({ resolution: '1080', fps: 120 })) * 1000, 'more pixels get more bits');
+  assert.equal(gameSize({ width: 300, height: 200 }), null);
+  assert.equal(captureSettings(clips({ resolution: 'game' }), pc(), 'Klip').settings.video.base_frame_size_source, 'Auto');
+});
+
+test('apps left silent are healed at start, also without a saved copy', async () => {
+  const calls = [];
+  const plugin = { heal: (names, cb) => { calls.push(names); cb('{"success":true}'); } };
+  const audio = new Audio({ extensions: { current: { getExtraObject: (_, cb) => cb({ success: true, object: plugin }) } } }, storage());
+  audio.setApps({ spotify: 'mute', chrome: 'pause', discord: 'off' });
+  await audio.connect();
+  assert.deepEqual(calls, ['spotify;chrome']);
 });

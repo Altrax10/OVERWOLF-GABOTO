@@ -25,6 +25,8 @@
     ] })))),
     setLevel: (targets, level, fade, cb) => { log('setLevel', level, fade, targets); setTimeout(() => cb('{"success":true,"originals":{"spotify":0.7,"chrome":1}}')); },
     pausedApps: (cb) => cb('{"success":true,"apps":["spotify"]}'),
+    heal: (names, cb) => cb('{"success":true}'),
+    ping: (cb) => cb('{"success":true}'),
     restore: (volumes, cb) => { log('restore', volumes); cb('{"success":true}'); },
   };
 

@@ -19,7 +19,7 @@ const UNITS = {
   min: (v) => `${v} menit`,
   gb: (v) => `${v} GB`,
   percent: (v) => `${v}%`,
-  mbps: (v) => (v === 0 ? `otomatis (${bitrateMbps({ ...app.settings.clips, bitrate: 0 })} Mbps)` : `${v} Mbps`),
+  mbps: (v) => (v === 0 ? `otomatis (${bitrateMbps({ ...app.settings.clips, bitrate: 0 }, app.gameSize)} Mbps)` : `${v} Mbps`),
 };
 const clock = (ms) => {
   const s = Math.max(0, Math.round((ms ?? 0) / 1000));
@@ -103,6 +103,12 @@ const presetButtons = Object.values(PRESETS).map((preset) => {
   $('#presets').append(button);
   return { preset, button };
 });
+
+$('#repair').onclick = async (e) => {
+  await app.repairVolumes();
+  e.target.textContent = 'Volume dikembalikan';
+  setTimeout(() => { e.target.textContent = 'Kembalikan volume ke 100%'; }, 2000);
+};
 
 $('#snooze').onclick = () => app.mute.snooze(app.mute.snoozed ? 0 : app.settings.mute.snoozeMinutes);
 
@@ -438,6 +444,7 @@ const renderFavorite = () => { $('#favorite').textContent = findClip().favorite 
 
 // The file knows its own length better than the saved entry does.
 video.addEventListener('loadedmetadata', () => {
+  app.recorder.noteGame(`klip diputar ${video.videoWidth}x${video.videoHeight}`);
   if (!Number.isFinite(video.duration)) return;
   setTrimLength(video.duration);
   if (!findClip().duration) { app.library.update(openClip, { duration: video.duration * 1000 }); app.changed(); }
@@ -520,13 +527,16 @@ function renderRecorder() {
   $('#rec-hero').dataset.state = !clips.enabled ? 'off' : recorder.on ? 'recording' : 'ready';
   $('#rec-now').textContent = $('#rec-status').textContent;
   $('#rec-now').classList.toggle('recording', recorder.on);
-  const figures = { Resolusi: RESOLUTIONS[clips.resolution].name, FPS: clips.fps, Mbps: bitrateMbps(clips), 'MB per menit': decimal(bitrateMbps(clips) * 60 / 8, 0) };
+  const size = app.gameSize;
+  const mbps = bitrateMbps(clips, size);
+  const resolution = clips.resolution !== 'game' ? RESOLUTIONS[clips.resolution].name : size ? `${size.width}×${size.height}` : 'Ikut game';
+  const figures = { Resolusi: resolution, FPS: clips.fps, Mbps: mbps, 'MB per menit': decimal(mbps * 60 / 8, 0) };
   $('#figures').replaceChildren(...Object.entries(figures).map(([name, value]) => el('div', {}, el('dd', { textContent: value }), el('dt', { textContent: name }))));
   renderFps();
 }
 
 async function copyReport(button) {
-  overwolf.utils.placeOnClipboard(await app.recorder.report());
+  overwolf.utils.placeOnClipboard(await app.report());
   const label = button.textContent;
   button.textContent = 'Tersalin';
   setTimeout(() => { button.textContent = label; }, 1500);

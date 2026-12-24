@@ -3,13 +3,13 @@
 import { MAX_PAST_SECONDS } from './clip-director.js';
 
 export const RESOLUTIONS = {
-  480: { name: '480p', width: 854, height: 480, mbps: 4 },
-  720: { name: '720p', width: 1280, height: 720, mbps: 8 },
-  1080: { name: '1080p', width: 1920, height: 1080, mbps: 15 },
-  1440: { name: '1440p', width: 2560, height: 1440, mbps: 28 },
-  game: { name: 'Sama seperti game', mbps: 15 },
+  480: { name: '480p', width: 854, height: 480, mbps: 7 },
+  720: { name: '720p', width: 1280, height: 720, mbps: 13 },
+  1080: { name: '1080p', width: 1920, height: 1080, mbps: 24 },
+  1440: { name: '1440p', width: 2560, height: 1440, mbps: 38 },
+  game: { name: 'Sama seperti game', mbps: 24 },
 };
-const FPS_FACTOR = { 30: 0.7, 60: 1, 90: 1.25, 120: 1.5 };
+const FPS_FACTOR = { 30: 0.7, 60: 1, 90: 1.3, 120: 1.55 };
 
 /** Video chips first. X264 runs on the processor and costs far more FPS. */
 const ENCODERS = [
@@ -48,9 +48,23 @@ export function readCapabilities(result) {
   };
 }
 
-export function bitrateMbps(clips) {
+/**
+ * The game's real size in pixels. Overwolf also gives a "logical" size, which Windows display scaling
+ * makes smaller. Its own "Auto" source records at that smaller size, which looks blurry.
+ */
+export function gameSize(game) {
+  const width = Math.max(game?.width || 0, game?.logicalWidth || 0);
+  const height = Math.max(game?.height || 0, game?.logicalHeight || 0);
+  // Video encoders need even numbers. A tiny window is only the game's loading splash.
+  return height >= 480 ? { width: width - (width % 2), height: height - (height % 2) } : null;
+}
+
+/** @param {{width: number, height: number} | null} [size] The game's size, for "Sama seperti game". */
+export function bitrateMbps(clips, size = null) {
   if (clips.bitrate > 0) return clips.bitrate;
-  return Math.round((RESOLUTIONS[clips.resolution] ?? RESOLUTIONS[720]).mbps * (FPS_FACTOR[clips.fps] ?? 1));
+  const { mbps } = RESOLUTIONS[clips.resolution] ?? RESOLUTIONS[720];
+  const scale = clips.resolution === 'game' && size ? (size.width * size.height / (1920 * 1080)) ** 0.75 : 1;
+  return Math.min(100, Math.round(mbps * scale * (FPS_FACTOR[clips.fps] ?? 1)));
 }
 
 /**
@@ -67,7 +81,7 @@ export const STEPS = [
 /**
  * @param {{encoders: object[], filteredAudio: boolean}} pc What this PC supports.
  */
-export function captureSettings(clips, pc, folder, stepIndex = 0) {
+export function captureSettings(clips, pc, folder, stepIndex = 0, size = null) {
   const step = STEPS[stepIndex];
   const buffer_length = MAX_PAST_SECONDS * 1000;
   const mic = { enable: clips.microphone, volume: clips.micVolume };
@@ -79,14 +93,14 @@ export function captureSettings(clips, pc, folder, stepIndex = 0) {
   if (step.software) encoder = X264;
   const video = {
     fps: Math.min(clips.fps, step.maxFps ?? Infinity),
-    max_kbps: bitrateMbps(clips) * 1000,
+    max_kbps: bitrateMbps(clips, size) * 1000,
     auto_calc_kbps: false,
     buffer_length,
     sub_folder_name: folder,
     override_overwolf_setting: true,
     encoder: { name: encoder.name },
   };
-  const { width, height } = RESOLUTIONS[clips.resolution] ?? RESOLUTIONS[720];
+  const { width, height } = clips.resolution === 'game' ? size ?? {} : RESOLUTIONS[clips.resolution] ?? RESOLUTIONS[720];
   if (width) Object.assign(video, { width, height, frame_size_method: 'ExactOrKeepRatio' });
   else video.base_frame_size_source = 'Auto';
   if (clips.indicator !== 'None') Object.assign(video, { indication_position: clips.indicator, indication_type: 'Dot' });
@@ -138,12 +152,14 @@ const signature = (clips) => [clips.resolution, clips.fps, clips.bitrate, clips.
 export class Recorder {
   /**
    * @param {{onClip: Function, onVideo: Function, onError: (message: string) => void, onState: Function}} events
-   * @param {{storage: Storage, restartDelay?: number, wait?: (ms: number) => Promise<void>}} env
+   * @param {{storage: Storage, size?: () => object | null, restartDelay?: number, wait?: (ms: number) => Promise<void>}} env
    */
-  constructor(overwolf, events, { storage, restartDelay = 1500, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  constructor(overwolf, events, { storage, size = () => null, restartDelay = 1500, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
     this.overwolf = overwolf;
     this.events = events;
     this.storage = storage;
+    /** Gives the game's size right now. */
+    this.size = size;
     this.restartDelay = restartDelay;
     this.restartTimer = null;
     /** True from the moment Overwolf was asked to record until it was asked to stop. */
@@ -228,7 +244,7 @@ export class Recorder {
     const saved = JSON.parse(this.storage.getItem(STEP_KEY) ?? 'null');
     this.step = Math.max(this.step, saved?.signature === signature(clips) ? saved.step : 0);
     while (this.wantOn) {
-      const settings = captureSettings(clips, pc, 'Klip', this.step);
+      const settings = captureSettings(clips, pc, 'Klip', this.step, this.size());
       this.#note(`turnOn langkah ${this.step}`, settings);
       this.asked = true;
       const result = await this.#call('turnOn', (cb) => this.overwolf.media.replays.turnOn(settings, cb), { timeout: START_MS });
@@ -362,7 +378,7 @@ export class Recorder {
   startMatch(clips, meta) {
     return this.#serial(async () => {
       if (this.stream) return;
-      const settings = { provider: 'VideoRecorder', ...captureSettings(clips, await this.detect(), 'Match', this.step) };
+      const settings = { provider: 'VideoRecorder', ...captureSettings(clips, await this.detect(), 'Match', this.step, this.size()) };
       delete settings.settings.video.buffer_length;
       const result = await this.#call('streaming.start', (cb) => this.overwolf.streaming.start(settings, cb));
       if (result.success) this.stream = { id: result.stream_id, meta };

@@ -79,6 +79,12 @@ await shot('music-playing');
 assert.equal(await page.evaluate(() => document.getAnimations().length), 0, 'nothing keeps moving, so the overlay costs nothing at rest');
 assert.equal(await game(() => mock.calls.some((c) => c[0] === 'window' && c[1] === 'toast')), true, 'toast after death');
 
+// Bringing back the volume in Windows, and what the report says about it.
+await page.click('#repair');
+await wait(3200);
+assert.match(await game(() => mock.calls.filter((c) => c[0] === 'restore').at(-1)[1]), /spotify=1/);
+assert.match(await game(() => gaboto.report()), /Musik: situasi dead, tingkat 1.*\nMixer Windows: .*spotify/i);
+
 // Hotkeys.
 await game(() => mock.press('save_clip'));
 await wait(50);
@@ -212,8 +218,9 @@ await page.click('text=Ikutkan mikrofon');
 await wait(1700);
 assert.ok(await page.isVisible('#mic'));
 const video = await game(() => mock.calls.filter((c) => c[0] === 'turnOn').at(-1)[1].settings.video);
-assert.deepEqual([video.height, video.fps, video.max_kbps], [1080, 120, 23000], 'recorder restarts with the new quality');
+assert.deepEqual([video.height, video.fps, video.max_kbps], [1080, 120, 37000], 'recorder restarts with the new quality');
 await page.click('#report');
+await wait(100);
 assert.match(await game(() => mock.calls.find((c) => c[0] === 'copy')[1]), /failed to start game recording/);
 await shot('recorder');
 await visit('settings');

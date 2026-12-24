@@ -28,6 +28,8 @@ static class Program
             Console.WriteLine(Ask(cb => plugin.setLevel(Me + ":pause", 0, 300, cb)));
             Thread.Sleep(3000);
             Expect(0, "silent");
+            Ask(plugin.ping);
+            Ask(cb => plugin.heal("nothing", cb));
             Console.WriteLine(Ask(plugin.pausedApps));
             Ask(cb => plugin.setLevel(Me + ":pause", 0.5, 300, cb));
             Thread.Sleep(1000);
