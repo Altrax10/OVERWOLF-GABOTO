@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Audio } from '../app/js/audio.js';
 import { Library } from '../app/js/library.js';
-import { Recorder, captureSettings, readCapabilities, reasonOf, replayIds, usableEncoders } from '../app/js/recorder.js';
+import { Recorder, captureSettings, readCapabilities, reasonOf, usableEncoders } from '../app/js/recorder.js';
 import { DEFAULTS, loadSettings } from '../app/js/settings.js';
 
 const storage = (initial = {}) => {
@@ -39,10 +39,9 @@ function fakeOverwolf({ turnOn = () => ({ success: true }), silentCapture = fals
         capture: (past, future, finished, cb) => {
           calls.push(`capture ${past}`);
           cb({ success: true });
-          if (!silentCapture) finished({ success: true, url: 'overwolf://media/b.mp4', duration: past });
+          // As on a real PC: without a future part the clip never ends by itself.
+          if (!silentCapture && future > 0) finished({ success: true, url: 'overwolf://media/b.mp4', duration: past });
         },
-        startCapture: (past, cb) => { calls.push(`start ${past}`); cb({ success: true, url: 'replay-1' }); },
-        stopCapture: (id, cb) => { calls.push(`stop ${id}`); cb({ success: true, url: 'overwolf://media/a.mp4', duration: 9000 }); },
       },
     },
     streaming: {
@@ -61,7 +60,7 @@ function setup(options) {
   const ow = fakeOverwolf(options);
   const saved = []; const errors = [];
   const store = options?.store ?? storage();
-  const recorder = new Recorder(ow, { onClip: (c) => saved.push(c), onVideo() {}, onError: (e) => errors.push(e), onState() {} }, { storage: store, wait: async () => {} });
+  const recorder = new Recorder(ow, { onClip: (c) => saved.push(c), onVideo() {}, onError: (e) => errors.push(e), onState() {} }, { storage: store, restartDelay: 0, wait: async () => {} });
   return { ow, recorder, saved, errors, store };
 }
 
@@ -111,23 +110,19 @@ test('shows the reason of an error, not only its type', () => {
   assert.equal(reasonOf({ error: 'StreamingErrorEvent' }), 'StreamingErrorEvent');
 });
 
-test('finds the replay id in either form', () => {
-  assert.deepEqual(replayIds({ url: 'abc' }), ['abc']);
-  assert.equal(replayIds({ url: 'overwolf://media/replays/Gaboto/abc.mp4' })[1], 'abc');
-});
-
 test('saves clips, and a restart is not reported as a failure', async () => {
   const { ow, recorder, saved, errors } = setup();
   await recorder.turnOn(clips());
-  recorder.start(13000);
-  await recorder.stop({ tags: ['3K'], kills: 3 });
+  await recorder.grab(13000, { tags: ['3K'], kills: 3 });
   await recorder.grab(30000, { tags: ['Manual'], kills: 0 });
   assert.deepEqual(saved.map((c) => c.tags[0]), ['3K', 'Manual']);
   recorder.restart(clips({ fps: 90 }));
+  recorder.restart(clips({ fps: 120 }));
+  await new Promise((r) => setTimeout(r, 5));
   await recorder.queue;
   assert.equal(recorder.on, true);
   assert.deepEqual(errors, []);
-  assert.deepEqual(ow.calls, ['turnOn', 'start 13000', 'stop replay-1', 'capture 30000', 'turnOff', 'turnOn']);
+  assert.deepEqual(ow.calls, ['turnOn', 'capture 13000', 'capture 30000', 'turnOff', 'turnOn']);
 });
 
 test('tries simpler settings until Overwolf accepts, and remembers them', async () => {
@@ -164,11 +159,34 @@ test('a clip lost to a recorder error is reported at once', async () => {
   assert.equal(recorder.on, true);
 });
 
+test('a slow start is waited for, and leaving the match cancels it', async () => {
+  const { ow, recorder, errors } = setup();
+  let answer;
+  ow.media.replays.turnOn = (s, cb) => { ow.calls.push('turnOn'); answer = cb; };
+  recorder.turnOn(clips());
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(recorder.on, false);
+  await recorder.turnOff();
+  answer({ success: true });
+  await recorder.queue;
+  assert.equal(recorder.on, false);
+  assert.deepEqual(ow.calls, ['turnOn', 'turnOff']);
+  assert.deepEqual(errors, []);
+});
+
+test('"already running" is not taken for a working recorder', async () => {
+  let n = 0;
+  const { ow, recorder, errors } = setup({ turnOn: () => (++n === 1 ? { success: true, errorCode: 3, error: 'already running' } : { success: true, errorCode: 0 }) });
+  await recorder.turnOn(clips());
+  assert.deepEqual([recorder.on, recorder.step, errors.length], [true, 0, 0]);
+  assert.deepEqual(ow.calls, ['turnOn', 'turnOff', 'turnOn']);
+});
+
 test('when nothing works the user hears it once, not on every game event', async () => {
   const { ow, recorder, errors } = setup({ turnOn: () => ({ success: false, reason: 'no gpu' }) });
   for (let i = 0; i < 5; i++) await recorder.turnOn(clips());
   assert.deepEqual(errors, ['Perekam tidak bisa menyala: no gpu']);
-  assert.equal(ow.calls.length, 4);
+  assert.equal(ow.calls.filter((c) => c === 'turnOn').length, 4);
   assert.match(await recorder.report(), /no gpu/);
 });
 
@@ -176,7 +194,7 @@ test('another recording app is named as the cause without trying other settings'
   const { ow, recorder, errors } = setup({ turnOn: () => ({ success: false, reason: 'Another app is using the replay service.' }) });
   await recorder.turnOn(clips());
   assert.match(errors[0], /Aplikasi Overwolf lain/);
-  assert.equal(ow.calls.length, 1);
+  assert.equal(ow.calls.filter((c) => c === 'turnOn').length, 1);
 });
 
 test('storage limit deletes the oldest clips but never favorites', async () => {

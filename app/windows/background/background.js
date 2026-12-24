@@ -38,7 +38,7 @@ class App {
     this.recorder = new Recorder(overwolf, {
       onClip: (clip) => this.#saved(clip),
       onVideo: (video) => this.#saved(video),
-      onError: (message) => { this.director.abort(); this.fail(message); },
+      onError: (message) => this.fail(message),
       onState: () => this.changed(),
     }, { storage: localStorage });
     this.director = new ClipDirector(this.recorder, this.settings.clips);
@@ -284,9 +284,10 @@ class App {
       if (!this.recorder.on) {
         this.fail(!this.settings.clips.enabled ? 'Perekam sedang dimatikan. Nyalakan dulu di halaman Perekam.'
           : !this.recorder.wantOn ? 'Perekam baru menyala di Range atau saat match dimulai.'
-            : 'Perekam belum siap. Coba lagi beberapa detik lagi.');
+            : 'Perekam masih dinyalakan. Ini bisa sampai satu menit. Tetap di dalam game, lalu coba lagi.');
         return;
       }
+      if (this.recorder.capture) return; // The clip of the last press is still being saved.
       this.director.manual();
     } else if (name === 'screenshot') {
       overwolf.media.takeScreenshot((r) => {

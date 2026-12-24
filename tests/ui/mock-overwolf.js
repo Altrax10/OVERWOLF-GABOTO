@@ -60,10 +60,11 @@
         capture: (past, future, finished, cb) => {
           log('capture', past, future);
           cb(ok());
-          window.overwolf.media.replays.stopCapture(null, finished);
+          if (future <= 0) return; // Real Overwolf never ends such a clip.
+          const url = `clip-${++clipNumber}.mp4`;
+          mock.files.add(url);
+          finished(ok({ url, path: `C:\\${url}`, duration: 24000 }));
         },
-        startCapture: (past, cb) => { log('startCapture', past); cb(ok({ url: 'replay' })); },
-        stopCapture: (_, cb) => { const url = `clip-${++clipNumber}.mp4`; mock.files.add(url); cb(ok({ url, path: `C:\\${url}`, duration: 24000 })); },
       },
       videos: {
         getVideosSize: (cb) => cb(ok({ totalSizeGbs: mock.sizeGb })),

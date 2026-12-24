@@ -160,7 +160,7 @@ await game(() => { mock.rejects = null; });
 await page.selectOption('[data-set="clips.resolution"]', '1080');
 await page.click('[data-choice="clips.fps"] >> text=120');
 await page.click('text=Ikutkan mikrofon');
-await wait(100);
+await wait(1700);
 assert.ok(await page.isVisible('#mic'));
 const video = await game(() => mock.calls.filter((c) => c[0] === 'turnOn').at(-1)[1].settings.video);
 assert.deepEqual([video.height, video.fps, video.max_kbps], [1080, 120, 23000], 'recorder restarts with the new quality');

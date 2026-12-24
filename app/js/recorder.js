@@ -116,32 +116,40 @@ export function reasonOf(event) {
   return unique.length ? unique.join('. ') : event?.error ?? event?.status ?? 'sebab tidak diketahui';
 }
 
-/** startCapture returns the replay id as the last part of a file name, or on its own. */
-export function replayIds(result) {
-  const url = result.url ?? result.id ?? '';
-  const last = url.split(/[\\/]/).pop();
-  return [...new Set([url, last.replace(/\.\w+$/, '')])].filter(Boolean);
-}
-
 const NOT_ABOUT_SETTINGS = /another app|disk|space/i;
+/** Overwolf was still starting or stopping. The same settings deserve another try. */
+const TRY_AGAIN = /off.?line|streaming stopped|already|tidak menjawab/i;
+const MAX_TRIES = 3;
 const GAME_CLOSED = /not.?in.?game|quit|game.*(closed|exit)/i;
 /** After every step failed, wait this long before trying again on its own. */
 const GIVE_UP_MS = 60000;
+/** The errorCode Overwolf adds to a turnOn that found a recorder still starting. */
+const ALREADY_STREAMING = 3;
 /** An error this soon after starting means the recorder never really started. */
 const EARLY_MS = 15000;
 const ANSWER_MS = 20000;
+/** Starting took 68 seconds on a real PC, and asking again in the meantime only confuses Overwolf. */
+const START_MS = 150000;
+/** How long a clip runs on after the request. With 0 Overwolf never ends the clip by itself. */
+const FUTURE_MS = 1000;
 const STEP_KEY = 'gaboto.recorderStep';
 const signature = (clips) => [clips.resolution, clips.fps, clips.bitrate, clips.encoder, clips.preset, clips.gameOnly, clips.microphone, clips.micDevice].join('|');
 
 export class Recorder {
   /**
    * @param {{onClip: Function, onVideo: Function, onError: (message: string) => void, onState: Function}} events
-   * @param {{storage: Storage, wait?: (ms: number) => Promise<void>}} env
+   * @param {{storage: Storage, restartDelay?: number, wait?: (ms: number) => Promise<void>}} env
    */
-  constructor(overwolf, events, { storage, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  constructor(overwolf, events, { storage, restartDelay = 1500, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
     this.overwolf = overwolf;
     this.events = events;
     this.storage = storage;
+    this.restartDelay = restartDelay;
+    this.restartTimer = null;
+    /** True from the moment Overwolf was asked to record until it was asked to stop. */
+    this.asked = false;
+    this.tries = 0;
+    this.cancelStart = null;
     this.wait = wait;
     this.on = false;
     this.wantOn = false;
@@ -151,7 +159,8 @@ export class Recorder {
     this.step = 0;
     this.pc = null;
     this.clips = null;
-    this.capture = null;
+    /** True while a clip is being written. */
+    this.capture = false;
     this.failCapture = null;
     this.stream = null;
     this.log = [];
@@ -168,11 +177,12 @@ export class Recorder {
   }
 
   /** Calls Overwolf, but never waits forever: some calls get no answer when the game closes. */
-  #call(name, fn, quiet = false) {
+  #call(name, fn, { quiet = false, timeout = ANSWER_MS } = {}) {
     return new Promise((resolve) => {
-      const timer = setTimeout(() => done({ success: false, error: 'Overwolf tidak menjawab' }), ANSWER_MS);
+      const timer = setTimeout(() => done({ success: false, error: 'Overwolf tidak menjawab' }), timeout);
       const done = (result) => { clearTimeout(timer); if (!quiet) this.#note(name, result); resolve(result); };
-      if (name === 'capture' || name === 'stopCapture') this.failCapture = done;
+      if (name === 'capture') this.failCapture = done;
+      if (name === 'turnOn') this.cancelStart = () => done({ success: false, cancelled: true });
       fn(done);
     });
   }
@@ -182,7 +192,7 @@ export class Recorder {
     this.queue = this.queue.then(task).catch((error) => {
       // A mistake in Gaboto itself. Without this it would fail in silence.
       this.#note('kesalahan Gaboto', String(error?.stack ?? error));
-      this.capture = null;
+      this.capture = false;
       this.retryAt = Date.now() + GIVE_UP_MS;
       this.events.onError(`Kesalahan di Gaboto: ${error?.message ?? error}. Kirim laporannya lewat tombol Salin laporan.`);
     });
@@ -191,7 +201,7 @@ export class Recorder {
 
   async detect() {
     if (this.pc) return this.pc;
-    const result = await this.#call('getCapabilities', (cb) => this.overwolf.streaming.getCapabilities(cb), true);
+    const result = await this.#call('getCapabilities', (cb) => this.overwolf.streaming.getCapabilities(cb), { quiet: true });
     const pc = readCapabilities(result);
     this.#note('PC', { success: result.success, encoders: pc.encoders.map((e) => e.name), filteredAudio: pc.filteredAudio, mics: pc.mics.length });
     if (result.success) this.pc = pc;
@@ -214,21 +224,38 @@ export class Recorder {
     while (this.wantOn) {
       const settings = captureSettings(clips, pc, 'Klip', this.step);
       this.#note(`turnOn langkah ${this.step}`, settings);
-      const result = await this.#call('turnOn', (cb) => this.overwolf.media.replays.turnOn(settings, cb));
-      if (result.success) {
+      this.asked = true;
+      const result = await this.#call('turnOn', (cb) => this.overwolf.media.replays.turnOn(settings, cb), { timeout: START_MS });
+      this.cancelStart = null;
+      if (result.cancelled || !this.wantOn) return; // The turnOff that cancelled it is next in the queue.
+      // "already running" also comes back as a success, while nothing can be saved yet.
+      const ready = result.success && result.errorCode !== ALREADY_STREAMING;
+      if (ready) {
         this.on = true;
         this.startedAt = Date.now();
         this.events.onState();
         return;
       }
-      if (!this.#nextStep(reasonOf(result))) return;
+      await this.#release();
+      if (!this.#nextStep(result.success ? 'already running' : reasonOf(result))) return;
       await this.wait(1500);
     }
+  }
+
+  /** Makes Overwolf drop the buffer, also when it is stuck halfway. */
+  async #release() {
+    if (!this.asked) return;
+    this.asked = false;
+    this.stopping = true;
+    await this.#call('turnOff', (cb) => this.overwolf.media.replays.turnOff(cb));
+    this.on = this.stopping = false;
   }
 
   /** Moves to simpler settings. When there are none left, tells the user and returns false. */
   #nextStep(reason) {
     if (GAME_CLOSED.test(reason)) { this.retryAt = Date.now() + 5000; return false; }
+    if (TRY_AGAIN.test(reason) && ++this.tries < MAX_TRIES) return true;
+    this.tries = 0;
     if (this.step < STEPS.length - 1 && !NOT_ABOUT_SETTINGS.test(reason)) {
       this.step++;
       this.events.onState();
@@ -245,21 +272,21 @@ export class Recorder {
 
   #stopped(event) {
     this.#note('perekam berhenti', event);
-    if (!this.on) return;
-    const failedEarly = Date.now() - this.startedAt < EARLY_MS || this.capture !== null;
+    if (!this.on || this.stopping) { this.failCapture?.({ success: false, reason: reasonOf(event) }); return; }
+    const failedEarly = Date.now() - this.startedAt < EARLY_MS || this.capture;
     const reason = reasonOf(event);
     this.on = false;
-    this.capture = null;
+    this.capture = false;
     this.failCapture?.({ success: false, reason }); // The clip being written is lost: do not wait for it.
     this.events.onState();
     if (!this.wantOn) return;
     if (failedEarly) {
-      if (this.#nextStep(reason)) this.#serial(async () => { await this.wait(1500); await this.#start(); });
+      if (this.#nextStep(reason)) this.#serial(async () => { await this.#release(); await this.wait(1500); await this.#start(); });
       return;
     }
     if (GAME_CLOSED.test(reason)) return;
     this.events.onError(`Perekam berhenti dan dinyalakan lagi: ${reason}`);
-    this.#serial(async () => { await this.wait(1500); await this.#start(); });
+    this.#serial(async () => { await this.#release(); await this.wait(1500); await this.#start(); });
   }
 
   /** Remembers settings that produced a real clip, so the next match starts with them. */
@@ -270,62 +297,56 @@ export class Recorder {
   turnOff() {
     this.wantOn = false;
     this.retryAt = 0;
+    this.tries = 0;
     this.stopping = this.on;
+    this.cancelStart?.();
     return this.#serial(async () => {
-      if (!this.on) return;
-      await this.#call('turnOff', (cb) => this.overwolf.media.replays.turnOff(cb));
-      this.on = this.stopping = false;
+      await this.#release();
       this.events.onState();
     });
   }
 
-  /** Applies changed settings, starting again from the user's own choice. */
+  /** Applies changed settings, starting again from the user's own choice. Waits for the last change. */
   restart(clips) {
     this.clips = clips;
-    const wasWanted = this.wantOn;
-    this.turnOff();
     this.step = 0;
-    if (wasWanted) this.turnOn(clips);
+    clearTimeout(this.restartTimer);
+    this.restartTimer = setTimeout(() => this.#again(), this.restartDelay);
   }
 
-  /** Saves the last `pastMs` at once. */
+  #again() {
+    if (!this.wantOn) return;
+    this.turnOff();
+    this.turnOn(this.clips);
+  }
+
+  /** Saves the last `pastMs` from the buffer. */
   grab(pastMs, meta) {
+    const askedAt = Date.now();
     return this.#serial(async () => {
-      if (!this.on) { this.events.onError('Klip belum tersimpan karena perekam sedang mati. Coba lagi sebentar.'); return; }
-      this.capture = { past: pastMs };
+      if (!this.on) { this.events.onError('Klip belum tersimpan karena perekam sedang dinyalakan ulang.'); return; }
+      this.capture = true;
+      // An earlier clip may still have been saving, so reach back that much further.
+      const past = Math.min(MAX_PAST_SECONDS * 1000, pastMs + Date.now() - askedAt);
       const result = await this.#call('capture', (cb) => {
-        this.overwolf.media.replays.capture(Math.round(pastMs), 0, cb, (started) => { if (!started.success) cb(started); });
+        this.overwolf.media.replays.capture(Math.round(past), FUTURE_MS, cb, (started) => {
+          this.#note('mulai simpan', started);
+          if (!started.success) cb(started);
+        });
       });
       this.#finish(result, meta);
     });
   }
 
-  /** Starts writing a clip that reaches `pastMs` back in time and has no fixed end. */
-  start(pastMs) {
-    return this.#serial(async () => {
-      this.capture = null;
-      if (!this.on) return;
-      const result = await this.#call('startCapture', (cb) => this.overwolf.media.replays.startCapture(Math.round(pastMs), cb));
-      if (result.success) this.capture = { ids: replayIds(result) };
-      else this.events.onError(`Klip gagal: ${reasonOf(result)}`);
-    });
-  }
-
-  stop(meta) {
-    return this.#serial(async () => {
-      if (!this.capture) return;
-      let result = { success: false, error: 'Overwolf tidak memberi nomor klip' };
-      for (const id of this.capture.ids) {
-        result = await this.#call('stopCapture', (cb) => this.overwolf.media.replays.stopCapture(id, cb));
-        if (result.success) break;
-      }
-      this.#finish(result, meta);
-    });
-  }
-
   #finish(result, meta) {
-    this.capture = this.failCapture = null;
-    if (!result.success) { this.events.onError(`Klip gagal disimpan: ${reasonOf(result)}`); return; }
+    this.capture = false;
+    this.failCapture = null;
+    if (!result.success) {
+      this.events.onError(`Klip gagal disimpan: ${reasonOf(result)}`);
+      if (this.on) this.#again(); // Frees a clip that Overwolf may still be writing.
+      return;
+    }
+    this.tries = 0;
     this.#worked();
     this.events.onClip({
       kind: 'clip', url: result.url, path: result.path, duration: result.duration, thumbnail: result.thumbnail_url, ...meta,

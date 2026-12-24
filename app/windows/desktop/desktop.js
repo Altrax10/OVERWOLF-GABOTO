@@ -344,7 +344,8 @@ function renderRecorder() {
   const starting = recorder.wantOn && !recorder.on && Date.now() >= recorder.retryAt;
   $('#rec-status').textContent = !clips.enabled ? 'Perekam mati' : recorder.on ? 'Perekam menyala' : starting ? 'Menyalakan perekam' : 'Perekam siap';
   const text = [`Sekitar ${decimal(bitrateMbps(clips) * 60 / 8, 0)} MB per menit klip.`];
-  if (!clips.inMenu) text.push('Menyala di Range dan dari pilih agent sampai match selesai.');
+  if (starting) text.push('Overwolf bisa butuh sampai satu menit. Tetap di dalam game.');
+  else if (!clips.inMenu) text.push('Menyala di Range dan dari pilih agent sampai match selesai.');
   if (recorder.wantOn && recorder.step > 0) text.push(`PC ini menolak setelan pilihanmu, jadi yang dipakai: ${STEPS[recorder.step].name}. Bisa jadi lebih berat, dan musik bisa ikut terekam.`);
   if (recorder.pc) {
     renderPc(recorder.pc);
