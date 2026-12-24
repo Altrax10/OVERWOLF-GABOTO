@@ -68,7 +68,14 @@
       <div class="head">
         <div><h1>Klip</h1><p id="storage"></p></div>
         <button class="button" id="save-now">Simpan klip sekarang</button>
+        <button class="button" id="select-start">Pilih</button>
         <div class="segments" id="filters" role="group" aria-label="Saring klip"></div>
+      </div>
+      <div class="select-bar" id="select-bar" role="group" aria-label="Klip yang dipilih" hidden>
+        <p id="select-count" role="status"></p>
+        <button class="button" id="select-all"></button>
+        <button class="button danger" id="select-delete"></button>
+        <button class="button" id="select-end">Batal</button>
       </div>
       <div class="grid" id="clips"></div>
       <div class="empty" id="clips-empty" hidden><h2></h2><p></p></div>

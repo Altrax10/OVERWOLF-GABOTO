@@ -193,9 +193,13 @@ const FILTERS = {
 const STAR = '<svg viewBox="0 0 20 20"><path d="M10 2l2.4 5.2 5.600.700-4.200 3.900 1.200 5.600L10 14.600l-5 2.800 1.200-5.600L2 7.900l5.600-.700z"/></svg>';
 let filter = 'all';
 let drawnClips = null;
+/** The ids of the chosen clips, or null while clicking a clip plays it. */
+let selected = null;
+let lastPicked = null;
+let deleting = false;
 
 for (const [key, [name]] of Object.entries(FILTERS)) {
-  $('#filters').append(el('button', { textContent: name, value: key, onclick: () => { filter = key; renderClips(); } }));
+  $('#filters').append(el('button', { textContent: name, value: key, onclick: () => { filter = key; renderClips(); renderSelection(); } }));
 }
 
 $('#save-now').onclick = () => app.saveClipNow();
@@ -210,13 +214,15 @@ function renderClips() {
 
   const clips = app.library.clips.filter(FILTERS[filter][1]);
   $('#clips').replaceChildren(...clips.map((clip) => {
-    const thumb = el('div', { className: 'thumb' }, clip.map ?? 'Valorant');
+    const thumb = el('div', { className: 'thumb' }, clip.map ?? 'Valorant', el('i'));
     if (clip.thumbnail) thumb.append(el('img', { src: clip.thumbnail, alt: '', loading: 'lazy', onerror: (e) => e.target.remove() }));
     if (clip.kind !== 'image') thumb.append(el('em', { textContent: clock(clip.duration) }));
     if (clip.favorite) thumb.append(el('u', { innerHTML: STAR }));
-    return el('button', { className: 'clip', onclick: () => openPlayer(clip.id) },
+    const button = el('button', { className: 'clip', onclick: (e) => (selected ? pick(clip.id, e.shiftKey) : openPlayer(clip.id)) },
       thumb, el('strong', { textContent: clipTitle(clip) }),
       el('small', { textContent: [clip.agent, clip.map, when(clip.createdAt)].filter(Boolean).join(' · ') }));
+    button.dataset.id = clip.id;
+    return button;
   }));
   const none = app.library.clips.length === 0;
   $('#clips-empty').hidden = clips.length > 0;
@@ -224,8 +230,91 @@ function renderClips() {
   $('#clips-empty p').textContent = none
     ? 'Main satu match, atau masuk ke Range dan tekan tombol simpan klip untuk mencoba.'
     : 'Pilih Semua untuk melihat klip lainnya.';
+  renderSelection();
   refreshStorage();
 }
+
+// Choosing several clips to delete at once.
+
+const shownIds = () => [...$('#clips').children].map((button) => button.dataset.id);
+
+function pick(id, range) {
+  if (deleting) return;
+  const ids = shownIds();
+  const add = !selected.has(id);
+  const from = range && ids.includes(lastPicked) ? ids.indexOf(lastPicked) : ids.indexOf(id);
+  const [first, last] = [from, ids.indexOf(id)].sort((a, b) => a - b);
+  for (const each of ids.slice(first, last + 1)) selected[add ? 'add' : 'delete'](each);
+  lastPicked = id;
+  renderSelection();
+}
+
+function selectClips(on) {
+  if (deleting) return;
+  selected = on ? new Set() : null;
+  lastPicked = null;
+  renderSelection();
+}
+
+/** Every change of the choice also takes back a first press on delete. */
+function renderSelection() {
+  const ids = shownIds();
+  // Only what is on screen can be chosen, so nothing out of sight gets deleted.
+  if (selected) selected = new Set(ids.filter((id) => selected.has(id)));
+  $('#clips').classList.toggle('selecting', selected !== null);
+  for (const button of $('#clips').children) {
+    if (selected) button.setAttribute('aria-pressed', selected.has(button.dataset.id));
+    else button.removeAttribute('aria-pressed');
+  }
+  $('#select-start').hidden = selected !== null || ids.length === 0;
+  $('#select-bar').hidden = selected === null;
+  if (!selected || deleting) return;
+  const count = selected.size;
+  $('#select-count').textContent = count ? `${count} dipilih` : 'Klik klip yang mau dihapus';
+  $('#select-all').textContent = count > 0 && count === ids.length ? 'Kosongkan pilihan' : 'Pilih semua';
+  $('#select-delete').classList.remove('sure');
+  $('#select-delete').textContent = 'Hapus';
+  $('#select-delete').disabled = count === 0;
+}
+
+$('#select-start').onclick = () => selectClips(true);
+$('#select-end').onclick = () => selectClips(false);
+$('#select-all').onclick = () => {
+  if (deleting) return;
+  const ids = shownIds();
+  selected = new Set(selected.size === ids.length ? [] : ids);
+  renderSelection();
+};
+$('#select-delete').onclick = async () => {
+  if (deleting) return;
+  const button = $('#select-delete');
+  if (!button.classList.contains('sure')) {
+    const favorites = app.library.clips.filter((c) => selected.has(c.id) && c.favorite).length;
+    button.classList.add('sure');
+    button.textContent = `Yakin hapus ${selected.size}${favorites ? `, termasuk ${favorites} favorit` : ''}?`;
+    return;
+  }
+  deleting = true;
+  button.disabled = $('#select-all').disabled = $('#select-end').disabled = true;
+  const ids = [...selected];
+  let failed = 0;
+  let reason = '';
+  for (const [i, id] of ids.entries()) {
+    button.textContent = `Menghapus ${i + 1} dari ${ids.length}...`;
+    const result = await app.library.remove(id);
+    if (!result.success) { failed++; reason = result.error; }
+  }
+  deleting = false;
+  $('#select-all').disabled = $('#select-end').disabled = false;
+  selectClips(false);
+  app.changed();
+  if (failed) app.fail(`${failed} klip gagal dihapus: ${reason}`);
+};
+addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !selected || player.open) return;
+  e.stopImmediatePropagation(); // Otherwise Escape also closes the overlay.
+  selectClips(false);
+});
 
 async function refreshStorage() {
   const used = await app.library.usedGb();
