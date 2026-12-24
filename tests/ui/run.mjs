@@ -242,5 +242,15 @@ assert.deepEqual(errors, []);
 assert.equal(await status(), 'Siap menunggu Valorant');
 assert.equal(await game(() => gaboto.lastError), null);
 assert.deepEqual(errors, []);
+// Clips on disk come back when the list was lost.
+await page.addInitScript(() => mock.files.add('overwolf://media/replays/Gaboto/VALORANT/x/VALORANT+12-24-2026+19-19-28-289.mp4'));
+await page.evaluate(() => localStorage.clear());
+await page.reload();
+await visit('clips');
+assert.deepEqual(await page.locator('.clip strong').allTextContents(), ['Klip lama']);
+assert.match(await page.textContent('.clip small'), /24 Des/);
+await page.click('.clip');
+assert.equal(await page.inputValue('#title'), 'Klip lama');
+
 await browser.close();
 console.log('UI checks passed');

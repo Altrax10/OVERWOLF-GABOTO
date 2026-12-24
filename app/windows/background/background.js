@@ -60,6 +60,9 @@ class App {
     overwolf.games.getRunningGameInfo((game) => this.#gameChanged(game));
     if (!location.search.includes('source=gamelaunchevent')) this.openDesktop();
     this.recorder.detect().then(() => this.changed());
+    const { found, restored, ...result } = await this.library.restore();
+    this.recorder.noteGame(`video di disk ${found.length}, dikembalikan ${restored} ${JSON.stringify({ ...result, contoh: found[0] })}`);
+    if (restored) this.changed();
   }
 
   // Shared with the desktop window ------------------------------------------------------

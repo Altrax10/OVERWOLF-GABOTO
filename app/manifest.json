@@ -4,7 +4,7 @@
   "meta": {
     "name": "Gaboto",
     "author": "Ghuftha",
-    "version": "1.1.4",
+    "version": "1.1.5",
     "minimum-overwolf-version": "0.170.0",
     "description": "Musik diam saat ronde Valorant berjalan, momen bagus tersimpan jadi klip.",
     "icon": "icons/icon.png",
@@ -15,6 +15,7 @@
   "permissions": ["Hotkeys", "GameInfo", "Media", "VideoCaptureSettings", "Streaming", "DesktopStreaming", "Microphone", "FileSystem", "Clipboard", "Web"],
   "data": {
     "start_window": "background",
+    "disable_cleanup": true,
     "extra-objects": {
       "audio": { "file": "plugins/AutoMuteAudio.dll", "class": "AutoMuteAudio.AudioPlugin" }
     },

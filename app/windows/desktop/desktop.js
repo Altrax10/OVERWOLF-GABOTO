@@ -216,7 +216,7 @@ function renderClips() {
   $('#clips').replaceChildren(...clips.map((clip) => {
     const thumb = el('div', { className: 'thumb' }, clip.map ?? 'Valorant', el('i'));
     if (clip.thumbnail) thumb.append(el('img', { src: clip.thumbnail, alt: '', loading: 'lazy', onerror: (e) => e.target.remove() }));
-    if (clip.kind !== 'image') thumb.append(el('em', { textContent: clock(clip.duration) }));
+    if (clip.duration) thumb.append(el('em', { textContent: clock(clip.duration) }));
     if (clip.favorite) thumb.append(el('u', { innerHTML: STAR }));
     const button = el('button', { className: 'clip', onclick: (e) => (selected ? pick(clip.id, e.shiftKey) : openPlayer(clip.id)) },
       thumb, el('strong', { textContent: clipTitle(clip) }),
@@ -367,7 +367,11 @@ function paintTrim() {
 const renderFavorite = () => { $('#favorite').textContent = findClip().favorite ? 'Hapus favorit' : 'Jadikan favorit'; };
 
 // The file knows its own length better than the saved entry does.
-video.addEventListener('loadedmetadata', () => { if (Number.isFinite(video.duration)) setTrimLength(video.duration); });
+video.addEventListener('loadedmetadata', () => {
+  if (!Number.isFinite(video.duration)) return;
+  setTrimLength(video.duration);
+  if (!findClip().duration) { app.library.update(openClip, { duration: video.duration * 1000 }); app.changed(); }
+});
 $('#from').oninput = (e) => {
   e.target.value = Math.min(e.target.value, $('#to').value - 1);
   video.currentTime = e.target.value;

@@ -2,6 +2,28 @@
 
 const KEY = 'gaboto.clips';
 
+/** The bare file name, since one video can be written as an Overwolf url (with + for a space) or as a path. */
+function fileName(location) {
+  const last = String(location ?? '').split(/[\\/]/).pop().replace(/\+/g, ' ');
+  try { return decodeURIComponent(last); } catch { return last; }
+}
+
+/** Makes a list entry from nothing but the video file. Its name holds the date: "VALORANT 12-24-2026 19-19-28-289.mp4". */
+export function clipFromFile(location, now = Date.now()) {
+  const date = fileName(location).match(/(\d\d)-(\d\d)-(\d{4}) (\d\d)-(\d\d)-(\d\d)/);
+  const [month, day, year, ...time] = date ? date.slice(1).map(Number) : [];
+  const isUrl = /^[a-z]{2,}:\/\//i.test(location);
+  return {
+    kind: location.includes('/recordings/') ? 'match' : 'clip',
+    url: isUrl ? location : encodeURI(`file:///${location.replace(/\\/g, '/')}`),
+    path: isUrl ? undefined : location,
+    thumbnail: location.startsWith('overwolf://media/replays/') ? location.replace('media/replays', 'media/thumbnails') : undefined,
+    createdAt: date ? new Date(year, month - 1, day, ...time).getTime() : now,
+    tags: ['Klip lama'],
+    kills: 0,
+  };
+}
+
 export class Library {
   constructor(overwolf, storage) {
     this.overwolf = overwolf;
@@ -16,6 +38,23 @@ export class Library {
     this.clips.unshift(saved);
     this.#save();
     return saved;
+  }
+
+  /**
+   * Puts videos back that are on disk but not in the list, as after Gaboto was removed and installed again.
+   * @returns {Promise<{success: boolean, found: string[], restored: number, error?: string}>}
+   */
+  async restore() {
+    const result = await new Promise((resolve) => this.overwolf.media.videos.getVideos(resolve));
+    const found = result.videos ?? [];
+    const known = new Set(this.clips.flatMap((c) => [fileName(c.url), fileName(c.path)]));
+    const missing = found.filter((location) => /\.mp4$/i.test(location) && !known.has(fileName(location)));
+    for (const location of missing) this.add(clipFromFile(location));
+    if (missing.length) {
+      this.clips.sort((a, b) => b.createdAt - a.createdAt);
+      this.#save();
+    }
+    return { success: result.success, error: result.error, found, restored: missing.length };
   }
 
   update(id, patch) {
