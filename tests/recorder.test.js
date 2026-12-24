@@ -99,7 +99,7 @@ test('reads the capabilities of a real PC', () => {
 test('a mistake inside Gaboto is shown, and does not block the recorder for good', async () => {
   const { recorder, errors } = setup({ capabilities: () => ({ success: true, video: { encoders: 'x' } }) });
   await recorder.turnOn(clips());
-  assert.match(errors[0], /Kesalahan di Gaboto/);
+  assert.match(errors[0], /Error in Gaboto/);
   assert.match(await recorder.report(), /kesalahan Gaboto/);
   await recorder.turnOff();
   assert.equal(recorder.retryAt, 0);
@@ -155,7 +155,7 @@ test('a clip lost to a recorder error is reported at once', async () => {
   ow.media.replays.onCaptureError.fire({ error: 'StreamingErrorEvent', reason: 'encoder failed' });
   await clip;
   await recorder.queue;
-  assert.deepEqual(errors, ['Klip gagal disimpan: encoder failed']);
+  assert.deepEqual(errors, ['Clip could not be saved: encoder failed']);
   assert.equal(recorder.on, true);
 });
 
@@ -185,7 +185,7 @@ test('"already running" is not taken for a working recorder', async () => {
 test('when nothing works the user hears it once, not on every game event', async () => {
   const { ow, recorder, errors } = setup({ turnOn: () => ({ success: false, reason: 'no gpu' }) });
   for (let i = 0; i < 5; i++) await recorder.turnOn(clips());
-  assert.deepEqual(errors, ['Perekam tidak bisa menyala: no gpu']);
+  assert.deepEqual(errors, ['The recorder could not start: no gpu']);
   assert.equal(ow.calls.filter((c) => c === 'turnOn').length, 4);
   assert.match(await recorder.report(), /no gpu/);
 });
@@ -241,11 +241,11 @@ test('an older or broken save still loads with defaults', () => {
 
 test('"same as the game" records real pixels, not the size after Windows scaling', () => {
   const size = gameSize({ width: 2560, height: 1440, logicalWidth: 2048, logicalHeight: 1152 });
-  const { video } = captureSettings(clips({ resolution: 'game', fps: 120 }), pc(), 'Klip', 0, size).settings;
+  const { video } = captureSettings(clips({ resolution: 'game', fps: 120 }), pc(), 'Clips', 0, size).settings;
   assert.deepEqual([video.width, video.height, video.base_frame_size_source], [2560, 1440, undefined]);
   assert.ok(video.max_kbps > bitrateMbps(clips({ resolution: '1080', fps: 120 })) * 1000, 'more pixels get more bits');
   assert.equal(gameSize({ width: 300, height: 200 }), null);
-  assert.equal(captureSettings(clips({ resolution: 'game' }), pc(), 'Klip').settings.video.base_frame_size_source, 'Auto');
+  assert.equal(captureSettings(clips({ resolution: 'game' }), pc(), 'Clips').settings.video.base_frame_size_source, 'Auto');
 });
 
 test('apps left silent are healed at start, also without a saved copy', async () => {

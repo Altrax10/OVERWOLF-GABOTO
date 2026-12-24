@@ -29,12 +29,12 @@ export async function measureFps(overwolf, { setRecorder, onStep, wait = (ms) =>
     return samples;
   };
   const started = await new Promise((resolve) => bench.requestFpsInfo(500, resolve));
-  if (!started.success) return { success: false, error: started.error ?? 'Overwolf tidak memberi data FPS' };
+  if (!started.success) return { success: false, error: started.error ?? 'Overwolf gave no FPS data' };
   bench.onFpsInfoReady.addListener(listen);
   try {
     const off = await sample(false, 'off');
     const on = await sample(true, 'on');
-    if (off.length < 5 || on.length < 5) return { success: false, error: 'Data FPS kurang. Tetap di dalam game selama tes.' };
+    if (off.length < 5 || on.length < 5) return { success: false, error: 'Not enough FPS data. Stay in the game during the test.' };
     return { success: true, off: average(off), on: average(on) };
   } finally {
     bench.onFpsInfoReady.removeListener(listen);

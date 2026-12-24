@@ -83,7 +83,7 @@ static class Program
     static void Refuses(Action<Action<object>> call)
     {
         try { Ask(call); }
-        catch (Exception e) { if (e.Message.Contains("file tidak ditemukan")) { Console.WriteLine("ok   refused"); return; } throw; }
+        catch (Exception e) { if (e.Message.Contains("file not found")) { Console.WriteLine("ok   refused"); return; } throw; }
         throw new Exception("Opened something it must not open");
     }
 

@@ -57,9 +57,9 @@ export const DEFAULTS = {
 };
 
 export const PRESETS = {
-  focus: { name: 'Fokus', levels: { menu: 1, agent: 1, shopping: 0.3, combat: 0, dead: 0.3, roundEnd: 0.3, matchEnd: 1 } },
-  balanced: { name: 'Seimbang', levels: DEFAULTS.mute.levels },
-  relaxed: { name: 'Santai', levels: { menu: 1, agent: 1, shopping: 1, combat: 0.15, dead: 1, roundEnd: 1, matchEnd: 1 } },
+  focus: { name: 'Focus', levels: { menu: 1, agent: 1, shopping: 0.3, combat: 0, dead: 0.3, roundEnd: 0.3, matchEnd: 1 } },
+  balanced: { name: 'Balanced', levels: DEFAULTS.mute.levels },
+  relaxed: { name: 'Relaxed', levels: { menu: 1, agent: 1, shopping: 1, combat: 0.15, dead: 1, roundEnd: 1, matchEnd: 1 } },
 };
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);

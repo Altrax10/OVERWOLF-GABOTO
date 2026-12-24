@@ -46,7 +46,7 @@ test('the picture is found however Overwolf writes the video', () => {
 
 test('clips put back earlier without a picture get one', async () => {
   const { library } = setup({ success: true, videos: [] });
-  library.add({ kind: 'clip', url: 'file:///x', path: `C:\\Videos\\Gaboto\\VALORANT\\s\\a b.mp4`, tags: ['Klip lama'], kills: 0 });
+  library.add({ kind: 'clip', url: 'file:///x', path: `C:\\Videos\\Gaboto\\VALORANT\\s\\a b.mp4`, tags: ['Old clip'], kills: 0 });
   await library.restore();
   assert.equal(library.clips[0].thumbnail, 'overwolf://media/thumbnails/Gaboto/VALORANT/s/a+b.mp4');
 });
@@ -131,4 +131,16 @@ test('a clip that is open or in use keeps its name for now', async () => {
 test('a renamed file still tells its story when the list is lost', () => {
   const clip = clipFromFile(OLD.replace(/[^/]+$/, '2026-12-24_19-19-28_Ascent_Jett_Ace.mp4'));
   assert.deepEqual([clip.createdAt, clip.title, clip.named], [WHEN, 'Ascent Jett Ace', true]);
+});
+
+test('clips saved by the Indonesian version stay, in English and with their favorite', () => {
+  const saved = [
+    { id: 'a', kind: 'clip', url: OLD, tags: ['Mati', '3K'], title: '', favorite: true },
+    { id: 'b', kind: 'clip', url: NEW, tags: ['Klip lama'], title: 'Klip lama (potongan)', favorite: false, named: true },
+    { id: 'c', kind: 'clip', url: 'x', tags: ['Menang'], title: 'Mati lampu', favorite: true },
+  ];
+  const { clips } = new Library({}, { getItem: () => JSON.stringify(saved), setItem() {} });
+  assert.deepEqual(clips.map((c) => [c.id, c.tags.join(), c.title, c.favorite]),
+    [['a', 'Death,3K', '', true], ['b', 'Old clip', 'Old clip (cut)', false], ['c', 'Victory', 'Mati lampu', true]]);
+  assert.equal(clipFromFile('C:\\Gaboto\\2026-12-24_19-19-28_Klip-lama.mp4').title, 'Old clip');
 });

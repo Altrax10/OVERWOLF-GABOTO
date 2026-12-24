@@ -20,6 +20,13 @@ export function thumbnailOf(location) {
   return `overwolf://media/thumbnails/${parts.slice(from).map(clean).join('/')}`;
 }
 
+/** Gaboto spoke Indonesian up to 1.3.5, also in its saved list and in its file names. */
+const ENGLISH = { 'Klip lama': 'Old clip', Mati: 'Death', Menang: 'Victory' };
+function inEnglish(clip) {
+  const [, title, cut] = (clip.title ?? '').match(/^(.*?)( \(potongan\))?$/s);
+  return { ...clip, tags: clip.tags.map((tag) => ENGLISH[tag] ?? tag), title: (ENGLISH[title] ?? title) + (cut ? ' (cut)' : '') };
+}
+
 const two = (n) => String(n).padStart(2, '0');
 /** Letters and digits only, so that a name reads the same as a path and as an Overwolf url. */
 const plain = (text) => String(text ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
@@ -34,6 +41,8 @@ export function niceName(clip) {
   return [date, time, plain(clip.map), plain(clip.agent), what].filter(Boolean).join('_');
 }
 
+const titleOf = (name) => { const words = name.replace(/[-_]+/g, ' '); return ENGLISH[words] ?? words; };
+
 /** Makes a list entry from nothing but the video file. Its name holds the date: "VALORANT 12-24-2026 19-19-28-289.mp4", or is one of ours. */
 export function clipFromFile(location, now = Date.now()) {
   const date = fileName(location).match(/(\d\d)-(\d\d)-(\d{4}) (\d\d)-(\d\d)-(\d\d)/);
@@ -47,9 +56,9 @@ export function clipFromFile(location, now = Date.now()) {
     path: isUrl ? undefined : location,
     thumbnail: thumbnailOf(location),
     createdAt: date || ours ? new Date(year, month - 1, day, ...time).getTime() : now,
-    tags: ['Klip lama'],
+    tags: ['Old clip'],
     kills: 0,
-    ...(ours && { named: true, title: ours[7].replace(/[-_]+/g, ' ') }),
+    ...(ours && { named: true, title: titleOf(ours[7]) }),
   };
 }
 
@@ -62,7 +71,7 @@ export class Library {
     this.renaming = Promise.resolve();
     this.overwolf = overwolf;
     this.storage = storage;
-    try { this.clips = JSON.parse(storage.getItem(KEY) ?? '[]'); } catch { this.clips = []; }
+    try { this.clips = JSON.parse(storage.getItem(KEY) ?? '[]').map(inEnglish); } catch { this.clips = []; }
   }
 
   #save() { this.storage.setItem(KEY, JSON.stringify(this.clips)); }
@@ -83,7 +92,7 @@ export class Library {
     const found = result.videos ?? [];
     const known = new Set(this.clips.flatMap((c) => [fileName(c.url), fileName(c.path)]));
     // Version 1.1.5 to 1.3.0 put clips back without a usable picture.
-    for (const clip of this.clips) if (clip.tags.includes('Klip lama') && !clip.named) clip.thumbnail = thumbnailOf(clip.path ?? clip.url);
+    for (const clip of this.clips) if (clip.tags.includes('Old clip') && !clip.named) clip.thumbnail = thumbnailOf(clip.path ?? clip.url);
     this.#save();
     const missing = found.filter((location) => /\.mp4$/i.test(location) && !known.has(fileName(location)));
     for (const location of missing) this.add(clipFromFile(location));
@@ -110,14 +119,14 @@ export class Library {
         if (clip.kind === 'image' || clip.named || clip.id === this.watching || !this.clips.includes(clip)) continue;
         await this.#rename(clip);
       }
-    }).catch((error) => this.files.log(`nama file: ${error.message}`));
+    }).catch((error) => this.files.log(`file name: ${error.message}`));
     return this.renaming;
   }
 
   async #rename(clip) {
     const path = await this.pathOf(clip);
     const result = await this.files.rename(path, niceName(clip));
-    if (!result.success) { this.files.log(`nama file tetap: ${result.error} ${path}`); return; }
+    if (!result.success) { this.files.log(`file name kept: ${result.error} ${path}`); return; }
     const before = { url: clip.url, path: clip.path };
     const at = (location) => location.replace(/[^\\/]+$/, result.name);
     this.update(clip.id, { url: at(clip.url), path: at(path), named: true });
@@ -126,7 +135,7 @@ export class Library {
     this.keepNames = true;
     const back = await this.files.rename(clip.path, fileName(path).replace(/\.mp4$/i, ''));
     if (back.success) this.update(clip.id, { ...before, named: false });
-    this.files.log(`nama file dikembalikan: ${back.success} ${path}`);
+    this.files.log(`file name restored: ${back.success} ${path}`);
   }
 
   update(id, patch) {
@@ -182,7 +191,7 @@ export class Library {
     const { id: _, createdAt, favorite, named, ...rest } = source;
     const clip = this.add({
       ...rest, url: result.url, path: result.path, duration: endMs - startMs,
-      title: `${source.title || source.tags.join(' ')} (potongan)`,
+      title: `${source.title || source.tags.join(' ')} (cut)`,
     });
     return { success: true, clip };
   }

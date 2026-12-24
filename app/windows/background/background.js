@@ -78,12 +78,12 @@ class App {
 
     addEventListener('beforeunload', () => this.audio.setLevel(1, 0));
     this.audioReady = await this.audio.connect();
-    if (!this.audioReady) this.fail('Plugin audio tidak termuat, jadi auto mute tidak jalan. Buka ulang aplikasinya.');
+    if (!this.audioReady) this.fail('The audio plugin did not load, so auto mute does not work. Restart the app.');
     overwolf.games.getRunningGameInfo((game) => this.#gameChanged(game));
     if (!location.search.includes('source=gamelaunchevent')) this.openDesktop();
     this.recorder.detect().then(() => this.changed());
     const { found, restored, ...result } = await this.library.restore();
-    this.recorder.noteGame(`video di disk ${found.length}, dikembalikan ${restored} ${JSON.stringify({ ...result, contoh: found[0] })}`);
+    this.recorder.noteGame(`videos on disk ${found.length}, restored ${restored} ${JSON.stringify({ ...result, example: found[0] })}`);
     if (restored) this.changed();
     this.tidyNames();
   }
@@ -153,14 +153,14 @@ class App {
     clearTimeout(this.audioTestTimer);
     this.mute.cancelPending();
     const { fadeOutMs, fadeInMs } = this.settings.mute;
-    const test = { mode, text: 'Sebentar...' };
+    const test = { mode, text: 'One moment...' };
     this.audioTest = test;
     this.changed();
     const result = mode === 'play' ? await this.audio.setLevel(1, fadeInMs) : await this.audio.setLevel(0, fadeOutMs, mode);
     const apps = Object.keys(result.originals ?? {});
-    if (!result.success) test.text = `Tes gagal: ${result.error}`;
-    else if (mode === 'play') test.text = 'Musik diputar lagi.';
-    else if (!apps.length) test.text = 'Tidak ada aplikasi musik yang bersuara. Putar Spotify atau YouTube dulu.';
+    if (!result.success) test.text = `Test failed: ${result.error}`;
+    else if (mode === 'play') test.text = 'Music is playing again.';
+    else if (!apps.length) test.text = 'No music app is playing. Start Spotify or YouTube first.';
     else {
       let paused = [];
       if (mode === 'pause') {
@@ -196,11 +196,11 @@ class App {
   }
 
   async report() {
-    const apps = (await this.audio.listApps()).map((a) => `${a.process} ${Math.round(a.volume * 100)}%${a.active ? ' bersuara' : ''}`);
+    const apps = (await this.audio.listApps()).map((a) => `${a.process} ${Math.round(a.volume * 100)}%${a.active ? ' playing' : ''}`);
     return [
       await this.recorder.report(),
-      `Musik: situasi ${this.musicSituation}, mode ${this.state.mode}, respawn ${this.state.respawns}, tingkat ${this.mute.level}, auto mute ${this.settings.mute.enabled ? 'menyala' : 'mati'}`,
-      `Mixer Windows: ${apps.join(', ') || 'kosong'}`,
+      `Music: situation ${this.musicSituation}, mode ${this.state.mode}, respawn ${this.state.respawns}, level ${this.mute.level}, auto mute ${this.settings.mute.enabled ? 'on' : 'off'}`,
+      `Windows mixer: ${apps.join(', ') || 'empty'}`,
     ].join('\n');
   }
 
@@ -213,7 +213,7 @@ class App {
   async runFpsTest() {
     if (this.fpsTest?.step && this.fpsTest.step !== 'done') return;
     const step = (name) => { this.fpsTest = { step: name }; this.changed(); };
-    if (!this.state.running) { this.fpsTest = { step: 'done', success: false, error: 'Buka Valorant dulu, lalu masuk ke Range.' }; this.changed(); return; }
+    if (!this.state.running) { this.fpsTest = { step: 'done', success: false, error: 'Open Valorant first, then enter the Range.' }; this.changed(); return; }
     step('ready');
     await new Promise((r) => setTimeout(r, 10000));
     const result = await measureFps(overwolf, {
@@ -235,7 +235,7 @@ class App {
 
   fail(message) {
     this.lastError = { message, at: Date.now() };
-    this.notify('Ada masalah', message);
+    this.notify('Something went wrong', message);
     this.changed();
   }
 
@@ -248,7 +248,7 @@ class App {
     const before = JSON.stringify(this.gameSize);
     this.game = running ? game : null;
     if (running && this.gameSize && JSON.stringify(this.gameSize) !== before) {
-      this.recorder.noteGame(`ukuran game ${game.width}x${game.height}, logis ${game.logicalWidth}x${game.logicalHeight}`);
+      this.recorder.noteGame(`game size ${game.width}x${game.height}, logical ${game.logicalWidth}x${game.logicalHeight}`);
       if (this.recorder.wantOn && this.settings.clips.resolution === 'game') this.recorder.restart(this.settings.clips);
     }
     if (running === this.state.running) return;
@@ -286,7 +286,7 @@ class App {
     }
     if (!this.state.running) return;
     this.eventsReady = false;
-    this.fail('Overwolf belum mengirim data game Valorant. Tutup lalu buka lagi Valorant.');
+    this.fail('Overwolf has not sent any Valorant data yet. Close Valorant and open it again.');
   }
 
   #info(info) { this.#setState(applyInfo(this.state, info)); }
@@ -318,8 +318,8 @@ class App {
   /** Shows in the report whether kills arrive, when an automatic clip is missing. */
   #noteGame(before, next) {
     const { auto, minKills } = this.settings.clips;
-    if (next.mode !== before.mode) this.recorder.noteGame(`mode ${next.mode}, klip otomatis ${auto ? `mulai ${minKills} kill` : 'mati'}`);
-    if (situationOf(next) !== situationOf(before)) this.recorder.noteGame(`situasi ${situationOf(next)}`);
+    if (next.mode !== before.mode) this.recorder.noteGame(`mode ${next.mode}, auto clips ${auto ? `from ${minKills} kills` : 'off'}`);
+    if (situationOf(next) !== situationOf(before)) this.recorder.noteGame(`situation ${situationOf(next)}`);
     if (next.kills !== before.kills) this.recorder.noteGame(`kill ${next.kills}`);
   }
 
@@ -351,9 +351,9 @@ class App {
   #hotkey(name) {
     if (name === 'save_clip') {
       if (!this.recorder.on) {
-        this.fail(!this.settings.clips.enabled ? 'Perekam sedang dimatikan. Nyalakan dulu di halaman Perekam.'
-          : !this.recorder.wantOn ? 'Perekam baru menyala di Range atau saat match dimulai.'
-            : 'Perekam masih dinyalakan. Ini bisa sampai satu menit. Tetap di dalam game, lalu coba lagi.');
+        this.fail(!this.settings.clips.enabled ? 'The recorder is off. Turn it on in the Recorder page first.'
+          : !this.recorder.wantOn ? 'The recorder only starts in the Range or when a match begins.'
+            : 'The recorder is still starting. This can take up to a minute. Stay in the game, then try again.');
         return;
       }
       if (this.recorder.capture) return; // The clip of the last press is still being saved.
@@ -361,23 +361,23 @@ class App {
     } else if (name === 'screenshot') {
       overwolf.media.takeScreenshot((r) => {
         if (r.success) this.#saved({ kind: 'image', url: r.url, path: r.path, thumbnail: r.url, duration: 0, tags: ['Screenshot'], kills: 0 });
-        else this.fail(`Screenshot gagal: ${r.error}`);
+        else this.fail(`Screenshot failed: ${r.error}`);
       });
     } else if (name === 'toggle_mute') {
       const enabled = !this.settings.mute.enabled;
       this.updateSettings({ mute: { enabled } });
-      this.notify(enabled ? 'Auto mute menyala' : 'Auto mute mati', '');
+      this.notify(enabled ? 'Auto mute on' : 'Auto mute off', '');
     } else if (name === 'snooze') {
       const minutes = this.mute.snoozed ? 0 : this.settings.mute.snoozeMinutes;
       this.mute.snooze(minutes);
-      this.notify(minutes ? `Auto mute ditunda ${minutes} menit` : 'Auto mute jalan lagi', '');
+      this.notify(minutes ? `Auto mute snoozed for ${minutes} min` : 'Auto mute is back on', '');
     } else if (name === 'open_app') this.openApp();
   }
 
   async #saved(item) {
     const clip = this.library.add({ ...this.#matchInfo(), ...item });
     this.#beep();
-    this.notify(clip.kind === 'image' ? 'Screenshot tersimpan' : `Klip tersimpan: ${clip.tags.join(', ')}`, clip.map ?? '', clip.thumbnail);
+    this.notify(clip.kind === 'image' ? 'Screenshot saved' : `Clip saved: ${clip.tags.join(', ')}`, clip.map ?? '', clip.thumbnail);
     this.changed();
     if (clip.kind !== 'image') {
       await this.#freeSpace();

@@ -26,15 +26,15 @@ Coba dulu di Range: tekan F8 untuk menyimpan klip.
 | Alt+N | Tunda auto mute |
 | Alt+J | Buka atau tutup Gaboto, juga di dalam game |
 
-Semua bisa diganti di halaman Setelan.
+Semua bisa diganti di halaman Settings.
 
 ## Yang perlu diketahui
 
 - Browser diatur satu aplikasi penuh. Kalau YouTube di Chrome didiamkan, semua tab Chrome ikut diam.
-- Merekam selalu memakai sedikit tenaga kartu grafis. Halaman Perekam punya tes untuk mengukur dampaknya di PC-mu, dan perekam bisa dimatikan.
+- Merekam selalu memakai sedikit tenaga kartu grafis. Halaman Recorder punya tes untuk mengukur dampaknya di PC-mu, dan perekam bisa dimatikan.
 - Buffer Overwolf menyimpan paling lama 40 detik ke belakang. Kalau kill terus bertambah lebih lama dari itu, klipnya dibagi.
 - Overwolf membatasi rekaman sampai 120 FPS.
-- Kalau PC menolak setelan perekam, Gaboto mencoba setelan yang lebih sederhana sendiri. Tombol Salin laporan di halaman Perekam menyalin penyebabnya.
+- Kalau PC menolak setelan perekam, Gaboto mencoba setelan yang lebih sederhana sendiri. Tombol Copy report di halaman Recorder menyalin penyebabnya.
 - Klip merekam suara game saja (perlu Windows 10 versi 2004 ke atas). Musikmu tidak ikut terekam.
 
 ## Untuk pengembangan

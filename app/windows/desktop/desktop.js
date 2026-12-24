@@ -12,20 +12,20 @@ function el(tag, props = {}, ...children) {
 
 // Formatting -----------------------------------------------------------------------------
 
-const decimal = (value, digits = 1) => value.toLocaleString('id-ID', { maximumFractionDigits: digits });
+const decimal = (value, digits = 1) => value.toLocaleString('en-GB', { maximumFractionDigits: digits });
 const UNITS = {
-  ms: (v) => (v === 0 ? 'langsung' : `${decimal(v / 1000, 2)} detik`),
-  s: (v) => `${v} detik`,
-  min: (v) => `${v} menit`,
+  ms: (v) => (v === 0 ? 'instant' : `${decimal(v / 1000, 2)} s`),
+  s: (v) => `${v} s`,
+  min: (v) => `${v} min`,
   gb: (v) => `${v} GB`,
   percent: (v) => `${v}%`,
-  mbps: (v) => (v === 0 ? `otomatis (${bitrateMbps({ ...app.settings.clips, bitrate: 0 }, app.gameSize)} Mbps)` : `${v} Mbps`),
+  mbps: (v) => (v === 0 ? `auto (${bitrateMbps({ ...app.settings.clips, bitrate: 0 }, app.gameSize)} Mbps)` : `${v} Mbps`),
 };
 const clock = (ms) => {
   const s = Math.max(0, Math.round((ms ?? 0) / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
-const when = (time) => new Date(time).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const when = (time) => new Date(time).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 // Settings controls ----------------------------------------------------------------------
 
@@ -70,7 +70,7 @@ function renderControls() {
 // Music ----------------------------------------------------------------------------------
 
 const PHASES = {
-  menu: 'Menu', agent: 'Pilih agent', shopping: 'Fase belanja', combat: 'Bertarung', dead: 'Mati', roundEnd: 'Ronde selesai', matchEnd: 'Match selesai',
+  menu: 'Menu', agent: 'Agent select', shopping: 'Buy phase', combat: 'Fighting', dead: 'Dead', roundEnd: 'Round over', matchEnd: 'Match over',
 };
 const BARS = [38, 62, 84, 55, 100, 72, 90, 48, 66];
 
@@ -83,13 +83,13 @@ for (let i = 0; i < 48; i++) {
 
 const columns = Object.entries(PHASES).map(([key, name]) => {
   const input = el('input', { type: 'range', min: 0, max: 100, step: 5 });
-  input.setAttribute('aria-label', `Volume musik: ${name}`);
+  input.setAttribute('aria-label', `Music volume: ${name}`);
   const value = el('b');
   const node = el('div', { className: 'phase' }, el('div', { className: 'fader' }, el('i')), value, el('span', { textContent: name }), input);
   const paint = (percent) => {
     node.style.setProperty('--level', percent / 100);
     node.classList.toggle('silent', percent === 0);
-    value.textContent = percent === 0 ? 'Diam' : `${percent}%`;
+    value.textContent = percent === 0 ? 'Silent' : `${percent}%`;
     input.setAttribute('aria-valuetext', value.textContent);
   };
   input.addEventListener('input', () => paint(Number(input.value)));
@@ -106,8 +106,8 @@ const presetButtons = Object.values(PRESETS).map((preset) => {
 
 $('#repair').onclick = async (e) => {
   await app.repairVolumes();
-  e.target.textContent = 'Volume dikembalikan';
-  setTimeout(() => { e.target.textContent = 'Kembalikan volume ke 100%'; }, 2000);
+  e.target.textContent = 'Volume reset';
+  setTimeout(() => { e.target.textContent = 'Reset volume to 100%'; }, 2000);
 };
 
 $('#snooze').onclick = () => app.mute.snooze(app.mute.snoozed ? 0 : app.settings.mute.snoozeMinutes);
@@ -116,20 +116,20 @@ function renderMusic() {
   const { mute, state, musicSituation: situation, settings } = app;
   const where = PHASES[situation] ?? 'Range';
   $('#game').classList.toggle('live', state.running);
-  $('#game').textContent = !state.running ? 'Valorant belum dibuka' : app.eventsReady ? `Valorant: ${where}` : 'Valorant: menunggu data game';
+  $('#game').textContent = !state.running ? 'Valorant is not running' : app.eventsReady ? `Valorant: ${where}` : 'Valorant: waiting for game data';
 
   let title; let detail;
-  if (!settings.mute.enabled) { title = 'Auto mute mati'; detail = 'Musik tidak diatur sampai kamu menyalakannya lagi.'; }
-  else if (mute.snoozed) { title = 'Auto mute ditunda'; detail = `Jalan lagi pukul ${new Date(mute.snoozedUntil).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}.`; }
-  else if (!state.running) { title = 'Siap menunggu Valorant'; detail = 'Musik jalan seperti biasa. Pengaturan mulai begitu game dibuka.'; }
-  else if (mute.level === 0) { title = 'Musik diam'; detail = `Fase sekarang: ${where}.`; }
-  else { title = `Musik ${Math.round(mute.level * 100)}%`; detail = `Fase sekarang: ${where}.`; }
+  if (!settings.mute.enabled) { title = 'Auto mute is off'; detail = 'Your music is left alone until you turn it back on.'; }
+  else if (mute.snoozed) { title = 'Auto mute snoozed'; detail = `Back on at ${new Date(mute.snoozedUntil).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`; }
+  else if (!state.running) { title = 'Waiting for Valorant'; detail = 'Your music plays as usual. Control starts when the game opens.'; }
+  else if (mute.level === 0) { title = 'Music muted'; detail = `Current phase: ${where}.`; }
+  else { title = `Music ${Math.round(mute.level * 100)}%`; detail = `Current phase: ${where}.`; }
   const working = settings.mute.enabled && !mute.snoozed;
   document.body.dataset.state = $('#hero').dataset.state = !working ? 'off' : state.running && mute.level === 0 ? 'silent' : 'playing';
   $('#wave').style.setProperty('--level', working && state.running ? mute.level : 1);
   $('#status').textContent = title;
   $('#status-detail').textContent = detail;
-  $('#snooze').textContent = mute.snoozed ? 'Jalankan lagi' : `Tunda ${settings.mute.snoozeMinutes} menit`;
+  $('#snooze').textContent = mute.snoozed ? 'Resume' : `Snooze ${settings.mute.snoozeMinutes} min`;
   $('#snooze').disabled = !settings.mute.enabled;
 
   for (const { key, node, input, paint } of columns) {
@@ -167,11 +167,11 @@ function renderApps() {
   names.sort((a, b) => (live.get(b)?.active ?? false) - (live.get(a)?.active ?? false) || a.localeCompare(b));
   list.replaceChildren(...names.map((name) => {
     const label = APP_NAMES[name] ?? name;
-    const select = el('select', {}, ...[['mute', 'Diamkan'], ['pause', 'Jeda'], ['off', 'Biarkan']].map(([value, text]) => el('option', { value, textContent: text })));
+    const select = el('select', {}, ...[['mute', 'Mute'], ['pause', 'Pause'], ['off', 'Leave alone']].map(([value, text]) => el('option', { value, textContent: text })));
     select.value = app.settings.mute.apps[name] ?? 'off';
     select.setAttribute('aria-label', label);
     select.onchange = () => { app.updateSettings({ mute: { apps: { [name]: select.value } } }); select.blur(); };
-    return el('li', {}, el('span', { textContent: label }), live.get(name)?.active ? el('small', { textContent: 'sedang bersuara' }) : null, select);
+    return el('li', {}, el('span', { textContent: label }), live.get(name)?.active ? el('small', { textContent: 'playing now' }) : null, select);
   }));
 }
 
@@ -183,11 +183,11 @@ function renderTest() {
   const test = app.audioTest;
   for (const button of $('#tests').children) button.setAttribute('aria-pressed', test?.mode === button.value && test.mode !== 'play');
   const parts = [];
-  if (!test) parts.push('Dengarkan hasilnya tanpa masuk match. Musik kembali sendiri setelah 20 detik.');
+  if (!test) parts.push('Hear the result without joining a match. Your music comes back after 20 seconds.');
   else if (test.text) parts.push(test.text);
   else {
-    if (test.paused.length) parts.push(`Dijeda: ${names(test.paused)}.`);
-    if (test.silent.length) parts.push(test.mode === 'pause' ? `Hanya didiamkan: ${names(test.silent)}.` : `Didiamkan: ${names(test.silent)}.`);
+    if (test.paused.length) parts.push(`Paused: ${names(test.paused)}.`);
+    if (test.silent.length) parts.push(test.mode === 'pause' ? `Only muted: ${names(test.silent)}.` : `Muted: ${names(test.silent)}.`);
   }
   $('#test-result').textContent = parts.join(' ');
 }
@@ -195,9 +195,9 @@ function renderTest() {
 // Clips ----------------------------------------------------------------------------------
 
 const FILTERS = {
-  all: ['Semua', () => true],
-  favorite: ['Favorit', (c) => c.favorite],
-  multi: ['3K ke atas', (c) => c.kills >= 3],
+  all: ['All', () => true],
+  favorite: ['Favorites', (c) => c.favorite],
+  multi: ['3K and up', (c) => c.kills >= 3],
   manual: ['Manual', (c) => c.tags.includes('Manual')],
   match: ['Match', (c) => c.kind === 'match'],
   image: ['Screenshot', (c) => c.kind === 'image'],
@@ -228,8 +228,8 @@ async function takeFrame(clip) {
   const source = el('video', { muted: true, preload: 'auto', src: clip.url });
   const happens = (event) => new Promise((resolve, reject) => {
     source.addEventListener(event, resolve, { once: true });
-    source.addEventListener('error', () => reject(new Error('video tidak terbaca')), { once: true });
-    setTimeout(() => reject(new Error('terlalu lama')), 8000);
+    source.addEventListener('error', () => reject(new Error('video cannot be read')), { once: true });
+    setTimeout(() => reject(new Error('took too long')), 8000);
   });
   try {
     await happens('loadedmetadata');
@@ -241,7 +241,7 @@ async function takeFrame(clip) {
     canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
     return canvas;
   } catch (error) {
-    app.recorder.noteGame(`gambar klip gagal: ${error.message} ${clip.url}`);
+    app.recorder.noteGame(`clip picture failed: ${error.message} ${clip.url}`);
     return null;
   } finally { letGo(source); }
 }
@@ -300,10 +300,10 @@ function renderClips() {
   }));
   const none = app.library.clips.length === 0;
   $('#clips-empty').hidden = clips.length > 0;
-  $('#clips-empty h2').textContent = none ? 'Belum ada klip' : 'Tidak ada klip di sini';
+  $('#clips-empty h2').textContent = none ? 'No clips yet' : 'No clips here';
   $('#clips-empty p').textContent = none
-    ? 'Main satu match, atau masuk ke Range dan tekan tombol simpan klip untuk mencoba.'
-    : 'Pilih Semua untuk melihat klip lainnya.';
+    ? 'Play a match, or enter the Range and press the save clip hotkey to try it.'
+    : 'Choose All to see your other clips.';
   renderSelection();
   refreshStorage();
 }
@@ -344,10 +344,10 @@ function renderSelection() {
   $('#select-bar').hidden = selected === null;
   if (!selected || deleting) return;
   const count = selected.size;
-  $('#select-count').textContent = count ? `${count} dipilih` : 'Klik klip yang mau dihapus';
-  $('#select-all').textContent = count > 0 && count === ids.length ? 'Kosongkan pilihan' : 'Pilih semua';
+  $('#select-count').textContent = count ? `${count} selected` : 'Click the clips you want to delete';
+  $('#select-all').textContent = count > 0 && count === ids.length ? 'Clear selection' : 'Select all';
   $('#select-delete').classList.remove('sure');
-  $('#select-delete').textContent = 'Hapus';
+  $('#select-delete').textContent = 'Delete';
   $('#select-delete').disabled = count === 0;
 }
 
@@ -365,7 +365,7 @@ $('#select-delete').onclick = async () => {
   if (!button.classList.contains('sure')) {
     const favorites = app.library.clips.filter((c) => selected.has(c.id) && c.favorite).length;
     button.classList.add('sure');
-    button.textContent = `Yakin hapus ${selected.size}${favorites ? `, termasuk ${favorites} favorit` : ''}?`;
+    button.textContent = `Really delete ${selected.size}${favorites ? `, including ${favorites} favorite${favorites > 1 ? 's' : ''}` : ''}?`;
     return;
   }
   deleting = true;
@@ -374,7 +374,7 @@ $('#select-delete').onclick = async () => {
   let failed = 0;
   let reason = '';
   for (const [i, id] of ids.entries()) {
-    button.textContent = `Menghapus ${i + 1} dari ${ids.length}...`;
+    button.textContent = `Deleting ${i + 1} of ${ids.length}...`;
     await forgetFrame(id);
     const result = await app.library.remove(id);
     if (!result.success) { failed++; reason = result.error; }
@@ -383,7 +383,7 @@ $('#select-delete').onclick = async () => {
   $('#select-all').disabled = $('#select-end').disabled = false;
   selectClips(false);
   app.changed();
-  if (failed) app.fail(`${failed} klip gagal dihapus: ${reason}`);
+  if (failed) app.fail(`${failed} clip${failed > 1 ? 's' : ''} could not be deleted: ${reason}`);
 };
 addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !selected || player.open) return;
@@ -393,7 +393,7 @@ addEventListener('keydown', (e) => {
 
 async function refreshStorage() {
   const used = await app.library.usedGb();
-  $('#storage').textContent = `${decimal(used)} dari ${app.settings.clips.maxGb} GB terpakai`;
+  $('#storage').textContent = `${decimal(used)} of ${app.settings.clips.maxGb} GB used`;
 }
 
 // Player ---------------------------------------------------------------------------------
@@ -419,7 +419,7 @@ function openPlayer(id) {
   }
   $('#title').value = clipTitle(clip);
   $('#delete').classList.remove('sure');
-  $('#delete').textContent = image ? 'Hapus dari daftar' : 'Hapus';
+  $('#delete').textContent = image ? 'Remove from list' : 'Delete';
   renderFavorite();
   if (!player.open) {
     playerClosed = new Promise((resolve) => { notifyClosed = resolve; });
@@ -440,15 +440,15 @@ function paintTrim() {
   const bar = $('.track i');
   bar.style.left = `${from / max * 100}%`;
   bar.style.right = `${100 - to / max * 100}%`;
-  $('#trim-text').textContent = `${clock(from * 1000)} sampai ${clock(to * 1000)}`;
+  $('#trim-text').textContent = `${clock(from * 1000)} to ${clock(to * 1000)}`;
   $('#cut').disabled = to - from < 1 || (from === 0 && to === Number($('#to').max));
 }
 
-const renderFavorite = () => { $('#favorite').textContent = findClip().favorite ? 'Hapus favorit' : 'Jadikan favorit'; };
+const renderFavorite = () => { $('#favorite').textContent = findClip().favorite ? 'Remove favorite' : 'Add to favorites'; };
 
 // The file knows its own length better than the saved entry does.
 video.addEventListener('loadedmetadata', () => {
-  app.recorder.noteGame(`klip diputar ${video.videoWidth}x${video.videoHeight}`);
+  app.recorder.noteGame(`clip played ${video.videoWidth}x${video.videoHeight}`);
   if (!Number.isFinite(video.duration)) return;
   setTrimLength(video.duration);
   if (!findClip().duration) { app.library.update(openClip, { duration: video.duration * 1000 }); app.changed(); }
@@ -465,25 +465,25 @@ $('#to').oninput = (e) => {
 };
 $('#cut').onclick = async () => {
   $('#cut').disabled = true;
-  $('#cut').textContent = 'Memotong...';
+  $('#cut').textContent = 'Cutting...';
   const result = await app.library.trim(openClip, $('#from').value * 1000, $('#to').value * 1000);
-  $('#cut').textContent = 'Simpan potongan';
+  $('#cut').textContent = 'Save cut';
   app.changed();
   if (result.success) openPlayer(result.clip.id);
-  else { player.close(); app.fail(`Potongan gagal disimpan: ${result.error}`); }
+  else { player.close(); app.fail(`Cut could not be saved: ${result.error}`); }
 };
 $('#title').onchange = (e) => { app.library.update(openClip, { title: e.target.value.trim(), named: false }); app.changed(); };
 $('#favorite').onclick = () => { app.library.update(openClip, { favorite: !findClip().favorite }); renderFavorite(); app.changed(); };
 $('#folder').onclick = () => overwolf.utils.openWindowsExplorer(findClip().url, () => {});
 $('#copy').onclick = () => {
   overwolf.utils.placeOnClipboard(findClip().path ?? findClip().url);
-  $('#copy').textContent = 'Tersalin';
-  setTimeout(() => { $('#copy').textContent = 'Salin lokasi file'; }, 1500);
+  $('#copy').textContent = 'Copied';
+  setTimeout(() => { $('#copy').textContent = 'Copy file path'; }, 1500);
 };
 $('#delete').onclick = async () => {
   if (!$('#delete').classList.contains('sure')) {
     $('#delete').classList.add('sure');
-    $('#delete').textContent = 'Yakin hapus?';
+    $('#delete').textContent = 'Really delete?';
     return;
   }
   player.close(); // Releases the file, or Windows refuses to delete it.
@@ -491,7 +491,7 @@ $('#delete').onclick = async () => {
   await forgetFrame(openClip);
   const result = await app.library.remove(openClip);
   if (result.success) app.changed();
-  else app.fail(`Klip gagal dihapus: ${result.error}`);
+  else app.fail(`Clip could not be deleted: ${result.error}`);
 };
 $('#player-close').onclick = () => player.close();
 player.addEventListener('close', () => {
@@ -507,14 +507,14 @@ player.addEventListener('close', () => {
 /** Tells in the report whether the preview kept up. */
 function notePlayback() {
   const { totalVideoFrames: total, droppedVideoFrames: dropped } = video.getVideoPlaybackQuality();
-  if (total) app.recorder.noteGame(`preview: ${dropped} dari ${total} frame terlewat`);
+  if (total) app.recorder.noteGame(`preview: ${dropped} of ${total} frames dropped`);
 }
 
 $('#external').onclick = async () => {
   video.pause();
   const clip = findClip();
   const result = await app.audio.openVideo(await app.library.pathOf(clip));
-  if (!result.success) app.fail(`Klip tidak bisa dibuka di pemutar Windows: ${result.error}. Pakai "Buka folder".`);
+  if (!result.success) app.fail(`The clip could not be opened in the Windows player: ${result.error}. Use "Open folder".`);
 };
 
 // Recorder -------------------------------------------------------------------------------
@@ -529,23 +529,23 @@ let drawnPc = null;
 function renderPc(pc) {
   if (pc === drawnPc) return;
   drawnPc = pc;
-  $('#encoder').replaceChildren(el('option', { value: 'auto', textContent: `Otomatis (${pc.encoders[0].label})` }),
+  $('#encoder').replaceChildren(el('option', { value: 'auto', textContent: `Automatic (${pc.encoders[0].label})` }),
     ...pc.encoders.map((e) => el('option', { value: e.name, textContent: e.label })));
-  $('#mic').replaceChildren(el('option', { value: '', textContent: 'Bawaan Windows' }), ...pc.mics.map((m) => el('option', { value: m.id, textContent: m.name })));
+  $('#mic').replaceChildren(el('option', { value: '', textContent: 'Windows default' }), ...pc.mics.map((m) => el('option', { value: m.id, textContent: m.name })));
 }
 
 function renderRecorder() {
   const { recorder, settings: { clips } } = app;
   const starting = recorder.wantOn && !recorder.on && Date.now() >= recorder.retryAt;
-  $('#rec-status').textContent = !clips.enabled ? 'Perekam mati' : recorder.on ? 'Perekam menyala' : starting ? 'Menyalakan perekam' : 'Perekam siap';
+  $('#rec-status').textContent = !clips.enabled ? 'Recorder off' : recorder.on ? 'Recorder on' : starting ? 'Starting recorder' : 'Recorder ready';
   const text = [];
-  if (starting) text.push('Overwolf bisa butuh sampai satu menit. Tetap di dalam game.');
-  else if (!clips.inMenu) text.push('Menyala di Range dan dari pilih agent sampai match selesai.');
-  if (recorder.wantOn && recorder.step > 0) text.push(`PC ini menolak setelan pilihanmu, jadi yang dipakai: ${STEPS[recorder.step].name}. Bisa jadi lebih berat, dan musik bisa ikut terekam.`);
+  if (starting) text.push('Overwolf can take up to a minute. Stay in the game.');
+  else if (!clips.inMenu) text.push('Runs in the Range and from agent select until the match ends.');
+  if (recorder.wantOn && recorder.step > 0) text.push(`This PC refused your settings, so Gaboto uses ${STEPS[recorder.step].name}. This may cost more performance, and music may be recorded too.`);
   if (recorder.pc) {
     renderPc(recorder.pc);
-    if (recorder.pc.encoders[0].software) text.push('Kartu grafismu tidak punya perekam bawaan, jadi prosesor yang bekerja. Pakai 720p 30 FPS.');
-    if (clips.gameOnly && !recorder.pc.filteredAudio) text.push('Windows ini belum bisa merekam suara Valorant saja, jadi musik ikut terekam.');
+    if (recorder.pc.encoders[0].software) text.push('Your graphics card has no built-in recorder, so the processor does the work. Use 720p at 30 FPS.');
+    if (clips.gameOnly && !recorder.pc.filteredAudio) text.push('This version of Windows cannot record only Valorant's sound, so music is recorded too.');
   }
   $('#rec-detail').textContent = text.join(' ');
   $('#rec-hero').dataset.state = !clips.enabled ? 'off' : recorder.on ? 'recording' : 'ready';
@@ -553,8 +553,8 @@ function renderRecorder() {
   $('#rec-now').classList.toggle('recording', recorder.on);
   const size = app.gameSize;
   const mbps = bitrateMbps(clips, size);
-  const resolution = clips.resolution !== 'game' ? RESOLUTIONS[clips.resolution].name : size ? `${size.width}×${size.height}` : 'Ikut game';
-  const figures = { Resolusi: resolution, FPS: clips.fps, Mbps: mbps, 'MB per menit': decimal(mbps * 60 / 8, 0) };
+  const resolution = clips.resolution !== 'game' ? RESOLUTIONS[clips.resolution].name : size ? `${size.width}×${size.height}` : 'Same as game';
+  const figures = { Resolution: resolution, FPS: clips.fps, Mbps: mbps, 'MB per minute': decimal(mbps * 60 / 8, 0) };
   $('#figures').replaceChildren(...Object.entries(figures).map(([name, value]) => el('div', {}, el('dd', { textContent: value }), el('dt', { textContent: name }))));
   renderFps();
 }
@@ -562,33 +562,33 @@ function renderRecorder() {
 async function copyReport(button) {
   overwolf.utils.placeOnClipboard(await app.report());
   const label = button.textContent;
-  button.textContent = 'Tersalin';
+  button.textContent = 'Copied';
   setTimeout(() => { button.textContent = label; }, 1500);
 }
 $('#report').onclick = (e) => copyReport(e.target);
 $('#error-report').onclick = (e) => copyReport(e.target);
 
 function renderFolder() {
-  overwolf.settings.getOverwolfVideosFolder((r) => { $('#video-folder').textContent = r.success ? r.path.Value : 'Folder video Overwolf'; });
+  overwolf.settings.getOverwolfVideosFolder((r) => { $('#video-folder').textContent = r.success ? r.path.Value : 'Overwolf video folder'; });
 }
 $('#change-folder').onclick = () => overwolf.utils.openFolderPicker($('#video-folder').textContent, (picked) => {
   if (!picked.success || !picked.path) return;
   overwolf.settings.setOverwolfVideosFolder(picked.path, (r) => {
-    if (!r.success) app.fail(`Folder tidak bisa diganti: ${r.error}`);
+    if (!r.success) app.fail(`The folder could not be changed: ${r.error}`);
     renderFolder();
   });
 });
 
 const FPS_STEPS = {
-  ready: 'Kembali ke Range sekarang. Tes mulai dalam 10 detik.',
-  off: 'Mengukur tanpa perekam...',
-  on: 'Mengukur dengan perekam...',
+  ready: 'Go back to the Range now. The test starts in 10 seconds.',
+  off: 'Measuring without the recorder...',
+  on: 'Measuring with the recorder...',
 };
 
 function renderFps() {
   const test = app.fpsTest;
   const nodes = [];
-  if (!test) nodes.push(el('p', { className: 'hint', textContent: 'Merekam selalu memakai sedikit tenaga kartu grafis. Ukur berapa di PC-mu: masuk ke Range, mulai tes, lalu kembali ke game sekitar satu menit.' }));
+  if (!test) nodes.push(el('p', { className: 'hint', textContent: 'Recording always uses a little graphics power. To measure it on your PC, enter the Range, start the test, then go back to the game for about a minute.' }));
   else if (test.step !== 'done') nodes.push(el('p', { textContent: FPS_STEPS[test.step] }));
   else if (!test.success) nodes.push(el('p', { textContent: test.error }));
   else {
@@ -599,10 +599,10 @@ function renderFps() {
       return [el('span', { textContent: name }), bar, el('b', { textContent: `${decimal(fps, 0)} FPS` })];
     };
     const drop = (test.off - test.on) / test.off * 100;
-    nodes.push(el('div', { className: 'result' }, ...row('Tanpa perekam', test.off), ...row('Dengan perekam', test.on)),
-      el('p', { textContent: drop >= 1 ? `Perekam memakan ${decimal(drop)}% FPS.` : 'Tidak ada penurunan FPS yang terukur.' }));
+    nodes.push(el('div', { className: 'result' }, ...row('Without recorder', test.off), ...row('With recorder', test.on)),
+      el('p', { textContent: drop >= 1 ? `The recorder costs ${decimal(drop)}% FPS.` : 'No measurable FPS drop.' }));
   }
-  if (!test || test.step === 'done') nodes.push(el('button', { className: 'button', textContent: test ? 'Tes lagi' : 'Mulai tes FPS', onclick: () => app.runFpsTest() }));
+  if (!test || test.step === 'done') nodes.push(el('button', { className: 'button', textContent: test ? 'Test again' : 'Start FPS test', onclick: () => app.runFpsTest() }));
   $('#fps').replaceChildren(...nodes);
 }
 
@@ -614,10 +614,10 @@ function renderHotkeys() {
   overwolf.settings.hotkeys.get((result) => {
     if (!result.success) return;
     $('#hotkeys').replaceChildren(...result.globals.map((hotkey) => {
-      const keys = hotkey.IsUnassigned ? ['Belum diisi'] : hotkey.binding.split('+');
+      const keys = hotkey.IsUnassigned ? ['Not set'] : hotkey.binding.split('+');
       const button = el('button', { className: 'key' }, ...keys.map((key) => el('kbd', { textContent: key.trim() })));
-      button.setAttribute('aria-label', `${hotkey.title}: ${hotkey.IsUnassigned ? 'belum diisi' : hotkey.binding}`);
-      button.onclick = () => { listening = hotkey.name; button.classList.add('listening'); button.textContent = 'Tekan tombol'; };
+      button.setAttribute('aria-label', `${hotkey.title}: ${hotkey.IsUnassigned ? 'not set' : hotkey.binding}`);
+      button.onclick = () => { listening = hotkey.name; button.classList.add('listening'); button.textContent = 'Press a key'; };
       return el('li', {}, el('span', { textContent: hotkey.title }), button);
     }));
   });
@@ -631,7 +631,7 @@ addEventListener('keydown', (e) => {
   e.stopImmediatePropagation();
   if (e.key === 'Escape') { renderHotkeys(); return; }
   overwolf.settings.hotkeys.assign({ name, modifiers: { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey }, virtualKey: e.keyCode }, (result) => {
-    if (!result.success) app.fail(`Tombol tidak bisa dipakai: ${result.error}`);
+    if (!result.success) app.fail(`This key cannot be used: ${result.error}`);
     renderHotkeys();
   });
 });

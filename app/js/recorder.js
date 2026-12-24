@@ -7,17 +7,17 @@ export const RESOLUTIONS = {
   720: { name: '720p', width: 1280, height: 720, mbps: 13 },
   1080: { name: '1080p', width: 1920, height: 1080, mbps: 24 },
   1440: { name: '1440p', width: 2560, height: 1440, mbps: 38 },
-  game: { name: 'Sama seperti game', mbps: 24 },
+  game: { name: 'Same as game', mbps: 24 },
 };
 const FPS_FACTOR = { 30: 0.7, 60: 1, 90: 1.3, 120: 1.55 };
 
 /** Video chips first. X264 runs on the processor and costs far more FPS. */
 const ENCODERS = [
   { name: 'NVIDIA_NVENC_NEW', label: 'NVIDIA NVENC', presets: { fast: 'HIGH_PERFORMANCE', balanced: 'DEFAULT', quality: 'HIGH_QUALITY' } },
-  { name: 'NVIDIA_NVENC', label: 'NVIDIA NVENC (lama)', presets: { fast: 'HIGH_PERFORMANCE', balanced: 'DEFAULT', quality: 'HIGH_QUALITY' } },
+  { name: 'NVIDIA_NVENC', label: 'NVIDIA NVENC (old)', presets: { fast: 'HIGH_PERFORMANCE', balanced: 'DEFAULT', quality: 'HIGH_QUALITY' } },
   { name: 'AMD_AMF', label: 'AMD AMF', presets: { fast: 'SPEED', balanced: 'BALANCED', quality: 'QUALITY' } },
   { name: 'INTEL', label: 'Intel Quick Sync' },
-  { name: 'X264', label: 'Prosesor (x264)', software: true, presets: { fast: 'ULTRAFAST', balanced: 'SUPERFAST', quality: 'VERYFAST' } },
+  { name: 'X264', label: 'Processor (x264)', software: true, presets: { fast: 'ULTRAFAST', balanced: 'SUPERFAST', quality: 'VERYFAST' } },
 ];
 const X264 = ENCODERS[ENCODERS.length - 1];
 
@@ -59,7 +59,7 @@ export function gameSize(game) {
   return height >= 480 ? { width: width - (width % 2), height: height - (height % 2) } : null;
 }
 
-/** @param {{width: number, height: number} | null} [size] The game's size, for "Sama seperti game". */
+/** @param {{width: number, height: number} | null} [size] The game's size, for "Same as game". */
 export function bitrateMbps(clips, size = null) {
   if (clips.bitrate > 0) return clips.bitrate;
   const { mbps } = RESOLUTIONS[clips.resolution] ?? RESOLUTIONS[720];
@@ -72,10 +72,10 @@ export function bitrateMbps(clips, size = null) {
  * for less than the one before. The processor comes last because it costs the most FPS.
  */
 export const STEPS = [
-  { name: 'setelan pilihanmu' },
-  { name: 'suara dan encoder standar', plain: true },
-  { name: 'setelan bawaan Overwolf', overwolf: true },
-  { name: 'prosesor, maksimal 60 FPS', plain: true, software: true, maxFps: 60 },
+  { name: 'your own settings' },
+  { name: 'standard sound and encoder', plain: true },
+  { name: 'Overwolf's default settings', overwolf: true },
+  { name: 'the processor, 60 FPS at most', plain: true, software: true, maxFps: 60 },
 ];
 
 /**
@@ -127,12 +127,12 @@ export function reasonOf(event) {
   const parts = [event?.reason, event?.description, event?.errorDescription, event?.additionalInfo, event?.SubErrorMessage, event?.metadata ?? event?.metaData]
     .filter((p) => typeof p === 'string' && p && p !== 'Unknown');
   const unique = [...new Set(parts)];
-  return unique.length ? unique.join('. ') : event?.error ?? event?.status ?? 'sebab tidak diketahui';
+  return unique.length ? unique.join('. ') : event?.error ?? event?.status ?? 'unknown reason';
 }
 
 const NOT_ABOUT_SETTINGS = /another app|disk|space/i;
 /** Overwolf was still starting or stopping. The same settings deserve another try. */
-const TRY_AGAIN = /off.?line|streaming stopped|already|tidak menjawab/i;
+const TRY_AGAIN = /off.?line|streaming stopped|already|did not answer/i;
 const MAX_TRIES = 3;
 const GAME_CLOSED = /not.?in.?game|quit|game.*(closed|exit)/i;
 /** After every step failed, wait this long before trying again on its own. */
@@ -201,7 +201,7 @@ export class Recorder {
   /** Calls Overwolf, but never waits forever: some calls get no answer when the game closes. */
   #call(name, fn, { quiet = false, timeout = ANSWER_MS } = {}) {
     return new Promise((resolve) => {
-      const timer = setTimeout(() => done({ success: false, error: 'Overwolf tidak menjawab' }), timeout);
+      const timer = setTimeout(() => done({ success: false, error: 'Overwolf did not answer' }), timeout);
       const done = (result) => { clearTimeout(timer); if (!quiet) this.#note(name, result); resolve(result); };
       if (name === 'capture') this.failCapture = done;
       if (name === 'turnOn') this.cancelStart = () => done({ success: false, cancelled: true });
@@ -213,10 +213,10 @@ export class Recorder {
   #serial(task) {
     this.queue = this.queue.then(task).catch((error) => {
       // A mistake in Gaboto itself. Without this it would fail in silence.
-      this.#note('kesalahan Gaboto', String(error?.stack ?? error));
+      this.#note('Gaboto error', String(error?.stack ?? error));
       this.capture = false;
       this.retryAt = Date.now() + GIVE_UP_MS;
-      this.events.onError(`Kesalahan di Gaboto: ${error?.message ?? error}. Kirim laporannya lewat tombol Salin laporan.`);
+      this.events.onError(`Error in Gaboto: ${error?.message ?? error}. Use Copy report to send the details.`);
     });
     return this.queue;
   }
@@ -244,8 +244,8 @@ export class Recorder {
     const saved = JSON.parse(this.storage.getItem(STEP_KEY) ?? 'null');
     this.step = Math.max(this.step, saved?.signature === signature(clips) ? saved.step : 0);
     while (this.wantOn) {
-      const settings = captureSettings(clips, pc, 'Klip', this.step, this.size());
-      this.#note(`turnOn langkah ${this.step}`, settings);
+      const settings = captureSettings(clips, pc, 'Clips', this.step, this.size());
+      this.#note(`turnOn step ${this.step}`, settings);
       this.asked = true;
       const result = await this.#call('turnOn', (cb) => this.overwolf.media.replays.turnOn(settings, cb), { timeout: START_MS });
       this.cancelStart = null;
@@ -287,13 +287,13 @@ export class Recorder {
     this.retryAt = Date.now() + GIVE_UP_MS;
     this.events.onState();
     this.events.onError(/another app/i.test(reason)
-      ? 'Aplikasi Overwolf lain sedang merekam. Tutup aplikasi itu (misalnya Outplayed), lalu coba lagi.'
-      : `Perekam tidak bisa menyala: ${reason}`);
+      ? 'Another Overwolf app is recording. Close it (Outplayed, for example), then try again.'
+      : `The recorder could not start: ${reason}`);
     return false;
   }
 
   #stopped(event) {
-    this.#note('perekam berhenti', event);
+    this.#note('recorder stopped', event);
     if (!this.on || this.stopping) { this.failCapture?.({ success: false, reason: reasonOf(event) }); return; }
     const failedEarly = Date.now() - this.startedAt < EARLY_MS || this.capture;
     const reason = reasonOf(event);
@@ -307,7 +307,7 @@ export class Recorder {
       return;
     }
     if (GAME_CLOSED.test(reason)) return;
-    this.events.onError(`Perekam berhenti dan dinyalakan lagi: ${reason}`);
+    this.events.onError(`The recorder stopped and is starting again: ${reason}`);
     this.#serial(async () => { await this.#release(); await this.wait(1500); await this.#start(); });
   }
 
@@ -346,13 +346,13 @@ export class Recorder {
   grab(pastMs, meta) {
     const askedAt = Date.now();
     return this.#serial(async () => {
-      if (!this.on) { this.events.onError('Klip belum tersimpan karena perekam sedang dinyalakan ulang.'); return; }
+      if (!this.on) { this.events.onError('The clip was not saved because the recorder is restarting.'); return; }
       this.capture = true;
       // An earlier clip may still have been saving, so reach back that much further.
       const past = Math.min(MAX_PAST_SECONDS * 1000, pastMs + Date.now() - askedAt);
       const result = await this.#call('capture', (cb) => {
         this.overwolf.media.replays.capture(Math.round(past), FUTURE_MS, cb, (started) => {
-          this.#note('mulai simpan', started);
+          this.#note('saving started', started);
           if (!started.success) cb(started);
         });
       });
@@ -364,7 +364,7 @@ export class Recorder {
     this.capture = false;
     this.failCapture = null;
     if (!result.success) {
-      this.events.onError(`Klip gagal disimpan: ${reasonOf(result)}`);
+      this.events.onError(`Clip could not be saved: ${reasonOf(result)}`);
       if (this.on) this.#again(); // Frees a clip that Overwolf may still be writing.
       return;
     }
@@ -382,7 +382,7 @@ export class Recorder {
       delete settings.settings.video.buffer_length;
       const result = await this.#call('streaming.start', (cb) => this.overwolf.streaming.start(settings, cb));
       if (result.success) this.stream = { id: result.stream_id, meta };
-      else this.events.onError(`Rekaman match gagal: ${reasonOf(result)}`);
+      else this.events.onError(`Match recording failed: ${reasonOf(result)}`);
     });
   }
 
@@ -391,17 +391,17 @@ export class Recorder {
   }
 
   #streamFailed(event) {
-    this.#note('rekaman match gagal', event);
+    this.#note('match recording failed', event);
     if (!this.stream || event.stream_id !== this.stream.id) return;
     this.stream = null;
-    this.events.onError(`Rekaman match gagal: ${reasonOf(event)}`);
+    this.events.onError(`Match recording failed: ${reasonOf(event)}`);
   }
 
   #streamStopped(event) {
     if (!this.stream || event.stream_id !== this.stream.id) return;
     const { meta } = this.stream;
     this.stream = null;
-    if (!event.url) { this.events.onError(`Rekaman match gagal: ${reasonOf(event)}`); return; }
+    if (!event.url) { this.events.onError(`Match recording failed: ${reasonOf(event)}`); return; }
     this.events.onVideo({
       kind: 'match', url: event.url, path: event.file_path, duration: event.duration, thumbnail: null, tags: ['Full match'], kills: 0, ...meta,
     });
@@ -411,12 +411,12 @@ export class Recorder {
   async report() {
     const apps = await this.#call('getActiveRecordingApps', (cb) => this.overwolf.streaming.getActiveRecordingApps(cb));
     return [
-      `Laporan perekam Gaboto, ${new Date().toISOString()}`,
-      `Menyala: ${this.on}, langkah: ${this.step} (${STEPS[this.step].name})`,
-      `Aplikasi yang merekam: ${(apps.streaming ?? []).map((a) => a.displayName).join(', ') || 'tidak ada'}`,
+      `Gaboto recorder report, ${new Date().toISOString()}`,
+      `On: ${this.on}, step: ${this.step} (${STEPS[this.step].name})`,
+      `Apps recording: ${(apps.streaming ?? []).map((a) => a.displayName).join(', ') || 'none'}`,
       ...this.log.map((entry) => `${entry.at} ${entry.what} ${JSON.stringify(entry.detail)}`),
-      'Kejadian di game:',
-      ...(this.gameLog.length ? this.gameLog : ['belum ada']),
+      'In the game:',
+      ...(this.gameLog.length ? this.gameLog : ['nothing yet']),
     ].join('\n');
   }
 }

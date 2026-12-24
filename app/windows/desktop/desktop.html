@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Gaboto</title>
@@ -8,23 +8,23 @@
 </head>
 <body>
   <header class="titlebar" id="titlebar">
-    <button class="win" id="minimize" aria-label="Kecilkan jendela"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
-    <button class="win close" id="close" aria-label="Tutup jendela"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7m0-7l-7 7"/></svg></button>
+    <button class="win" id="minimize" aria-label="Minimize window"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+    <button class="win close" id="close" aria-label="Close window"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7m0-7l-7 7"/></svg></button>
   </header>
 
   <aside>
     <div class="brand" id="brand"><img src="../../icons/icon.png" alt="" width="32" height="32"><strong>Gaboto</strong></div>
-    <nav aria-label="Halaman">
-    <button data-page="music" aria-current="page"><svg viewBox="0 0 20 20"><path d="M4 8v4M8 4v12M12 7v6M16 9v2"/></svg>Musik</button>
-    <button data-page="clips"><svg viewBox="0 0 20 20"><path d="M3 4h14v12H3zM8.5 7.5v5l4-2.5z"/></svg>Klip</button>
-    <button data-page="recorder"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><circle class="solid" cx="10" cy="10" r="2.5"/></svg>Perekam</button>
-    <button data-page="settings"><svg viewBox="0 0 20 20"><path d="M3 6h7m4 0h3M3 14h3m4 0h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></svg>Setelan</button>
+    <nav aria-label="Pages">
+    <button data-page="music" aria-current="page"><svg viewBox="0 0 20 20"><path d="M4 8v4M8 4v12M12 7v6M16 9v2"/></svg>Music</button>
+    <button data-page="clips"><svg viewBox="0 0 20 20"><path d="M3 4h14v12H3zM8.5 7.5v5l4-2.5z"/></svg>Clips</button>
+    <button data-page="recorder"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><circle class="solid" cx="10" cy="10" r="2.5"/></svg>Recorder</button>
+    <button data-page="settings"><svg viewBox="0 0 20 20"><path d="M3 6h7m4 0h3M3 14h3m4 0h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></svg>Settings</button>
     </nav>
     <div class="now"><p id="game"></p><p id="rec-now"></p></div>
   </aside>
 
   <main>
-    <div class="alert" id="error" role="alert" hidden><p></p><button class="plain" id="error-report">Salin laporan</button><button class="plain" id="dismiss">Tutup</button></div>
+    <div class="alert" id="error" role="alert" hidden><p></p><button class="plain" id="error-report">Copy report</button><button class="plain" id="dismiss">Close</button></div>
 
     <section data-view="music">
       <div class="hero" id="hero">
@@ -36,17 +36,17 @@
 
       <div class="card">
       <div class="mixer-head">
-        <h2>Volume musik di tiap fase</h2>
+        <h2>Music volume in each phase</h2>
         <div class="segments" id="presets" role="group" aria-label="Preset"></div>
       </div>
       <div class="mixer" id="mixer"></div>
 
       <div class="test">
-        <h3>Tes sekarang</h3>
-        <div class="segments" id="tests" role="group" aria-label="Tes musik">
-          <button value="mute"><svg viewBox="0 0 20 20"><path d="M3 8v4h3l4 3.500v-11L6 8zM13.500 8l4 4m0-4l-4 4"/></svg>Diamkan</button>
-          <button value="pause"><svg viewBox="0 0 20 20"><path d="M7.500 5v10M12.500 5v10"/></svg>Jeda</button>
-          <button value="play"><svg viewBox="0 0 20 20"><path d="M7 4.500v11l8.500-5.500z"/></svg>Putar</button>
+        <h3>Try it now</h3>
+        <div class="segments" id="tests" role="group" aria-label="Music test">
+          <button value="mute"><svg viewBox="0 0 20 20"><path d="M3 8v4h3l4 3.500v-11L6 8zM13.500 8l4 4m0-4l-4 4"/></svg>Mute</button>
+          <button value="pause"><svg viewBox="0 0 20 20"><path d="M7.500 5v10M12.500 5v10"/></svg>Pause</button>
+          <button value="play"><svg viewBox="0 0 20 20"><path d="M7 4.500v11l8.500-5.500z"/></svg>Play</button>
         </div>
         <p id="test-result" role="status"></p>
       </div>
@@ -55,20 +55,20 @@
       <div class="columns">
         <div>
           <div class="card">
-          <h2>Aplikasi yang diatur</h2>
-          <p class="hint">Browser diatur satu aplikasi penuh, jadi semua tab ikut diam. Pilih Jeda untuk podcast supaya tidak ada yang terlewat.</p>
+          <h2>Controlled apps</h2>
+          <p class="hint">A browser is controlled as one app, so all its tabs go quiet. Choose Pause for podcasts so you miss nothing.</p>
           <ul class="rows" id="apps"></ul>
-          <p class="hint" id="repair-hint">Musik tetap tidak bersuara? Tombol ini mengatur volumenya di Windows ke 100%.</p>
-          <button class="button" id="repair">Kembalikan volume ke 100%</button>
+          <p class="hint" id="repair-hint">Still no sound from your music? This button sets its volume in Windows to 100%.</p>
+          <button class="button" id="repair">Reset volume to 100%</button>
           </div>
         </div>
         <div>
           <div class="card">
-          <h2>Perpindahan</h2>
-          <label class="field">Mengecil dalam<output></output><input type="range" data-set="mute.fadeOutMs" data-unit="ms" min="0" max="3000" step="100"></label>
-          <label class="field">Kembali dalam<output></output><input type="range" data-set="mute.fadeInMs" data-unit="ms" min="0" max="5000" step="100"></label>
-          <label class="field">Tunggu sebelum kembali<output></output><input type="range" data-set="mute.returnDelayMs" data-unit="ms" min="0" max="5000" step="250"></label>
-          <label class="field">Lama tunda<output></output><input type="range" data-set="mute.snoozeMinutes" data-unit="min" min="1" max="60" step="1"></label>
+          <h2>Transitions</h2>
+          <label class="field">Fade out over<output></output><input type="range" data-set="mute.fadeOutMs" data-unit="ms" min="0" max="3000" step="100"></label>
+          <label class="field">Fade in over<output></output><input type="range" data-set="mute.fadeInMs" data-unit="ms" min="0" max="5000" step="100"></label>
+          <label class="field">Wait before returning<output></output><input type="range" data-set="mute.returnDelayMs" data-unit="ms" min="0" max="5000" step="250"></label>
+          <label class="field">Snooze length<output></output><input type="range" data-set="mute.snoozeMinutes" data-unit="min" min="1" max="60" step="1"></label>
           </div>
         </div>
       </div>
@@ -76,16 +76,16 @@
 
     <section data-view="clips" hidden>
       <div class="head">
-        <div><h1>Klip</h1><p id="storage"></p></div>
-        <button class="button" id="save-now">Simpan klip sekarang</button>
-        <button class="button" id="select-start">Pilih</button>
-        <div class="segments" id="filters" role="group" aria-label="Saring klip"></div>
+        <div><h1>Clips</h1><p id="storage"></p></div>
+        <button class="button" id="save-now">Save clip now</button>
+        <button class="button" id="select-start">Select</button>
+        <div class="segments" id="filters" role="group" aria-label="Filter clips"></div>
       </div>
-      <div class="select-bar" id="select-bar" role="group" aria-label="Klip yang dipilih" hidden>
+      <div class="select-bar" id="select-bar" role="group" aria-label="Selected clips" hidden>
         <p id="select-count" role="status"></p>
         <button class="button" id="select-all"></button>
         <button class="button danger" id="select-delete"></button>
-        <button class="button" id="select-end">Batal</button>
+        <button class="button" id="select-end">Cancel</button>
       </div>
       <div class="grid" id="clips"></div>
       <div class="empty" id="clips-empty" hidden><h2></h2><p></p></div>
@@ -94,68 +94,68 @@
     <section data-view="recorder" hidden>
       <div class="hero" id="rec-hero">
         <div class="hero-text"><h1 id="rec-status"></h1><p id="rec-detail"></p></div>
-        <label class="switch big">Perekam<input type="checkbox" data-set="clips.enabled"></label>
+        <label class="switch big">Recorder<input type="checkbox" data-set="clips.enabled"></label>
         <dl class="figures" id="figures"></dl>
-        <button class="button" id="report">Salin laporan</button>
+        <button class="button" id="report">Copy report</button>
       </div>
 
       <div class="columns">
         <div>
           <div class="card">
           <h2>Video</h2>
-          <label class="field">Resolusi<select data-set="clips.resolution"></select></label>
-          <div class="field">Frame per detik<div class="segments" data-choice="clips.fps" role="group" aria-label="Frame per detik">
+          <label class="field">Resolution<select data-set="clips.resolution"></select></label>
+          <div class="field">Frames per second<div class="segments" data-choice="clips.fps" role="group" aria-label="Frames per second">
             <button value="30">30</button><button value="60">60</button><button value="90">90</button><button value="120">120</button></div></div>
-          <p class="hint">120 adalah batas dari Overwolf. Makin tinggi, makin berat dan makin besar filenya.</p>
+          <p class="hint">120 is Overwolf's limit. Higher values cost more performance and make larger files.</p>
           <label class="field">Bitrate<output></output><input type="range" data-set="clips.bitrate" data-unit="mbps" min="0" max="80" step="1"></label>
           <label class="field">Encoder<select data-set="clips.encoder" id="encoder"></select></label>
-          <p class="hint">HEVC dan AV1 membuat file lebih hemat, tapi tidak semua pemutar video bisa membukanya.</p>
-          <div class="field">Kerja encoder<div class="segments" data-choice="clips.preset" role="group" aria-label="Kerja encoder">
-            <button value="fast">Ringan</button><button value="balanced">Seimbang</button><button value="quality">Kualitas</button></div></div>
-          <label class="switch">Tampilkan kursor<input type="checkbox" data-set="clips.cursor"></label>
-          <label class="field">Titik tanda merekam<select data-set="clips.indicator">
-            <option value="None">Tidak ada</option><option value="TopLeftCorner">Kiri atas</option><option value="TopRightCorner">Kanan atas</option>
-            <option value="BottomLeftCorner">Kiri bawah</option><option value="BottomRightCorner">Kanan bawah</option></select></label>
+          <p class="hint">HEVC and AV1 make smaller files, but not every video player can open them.</p>
+          <div class="field">Encoder effort<div class="segments" data-choice="clips.preset" role="group" aria-label="Encoder effort">
+            <button value="fast">Light</button><button value="balanced">Balanced</button><button value="quality">Quality</button></div></div>
+          <label class="switch">Show cursor<input type="checkbox" data-set="clips.cursor"></label>
+          <label class="field">Recording dot<select data-set="clips.indicator">
+            <option value="None">None</option><option value="TopLeftCorner">Top left</option><option value="TopRightCorner">Top right</option>
+            <option value="BottomLeftCorner">Bottom left</option><option value="BottomRightCorner">Bottom right</option></select></label>
           </div>
           <div class="card">
-          <h2>Suara</h2>
-          <label class="field">Volume game<output></output><input type="range" data-set="clips.gameVolume" data-unit="percent" min="0" max="100" step="5"></label>
-          <label class="switch">Rekam suara Valorant saja<input type="checkbox" data-set="clips.gameOnly"></label>
-          <label class="switch" data-needs="clips.gameOnly">Ikutkan suara Discord<input type="checkbox" data-set="clips.voiceChat"></label>
-          <label class="switch">Ikutkan mikrofon<input type="checkbox" data-set="clips.microphone"></label>
-          <label class="field" data-needs="clips.microphone">Mikrofon<select data-set="clips.micDevice" id="mic"></select></label>
-          <label class="field" data-needs="clips.microphone">Volume mikrofon<output></output><input type="range" data-set="clips.micVolume" data-unit="percent" min="0" max="100" step="5"></label>
-          <label class="switch">Pisahkan jalur suara game dan mikrofon<input type="checkbox" data-set="clips.separateTracks"></label>
+          <h2>Sound</h2>
+          <label class="field">Game volume<output></output><input type="range" data-set="clips.gameVolume" data-unit="percent" min="0" max="100" step="5"></label>
+          <label class="switch">Record only Valorant's sound<input type="checkbox" data-set="clips.gameOnly"></label>
+          <label class="switch" data-needs="clips.gameOnly">Include Discord voice<input type="checkbox" data-set="clips.voiceChat"></label>
+          <label class="switch">Include microphone<input type="checkbox" data-set="clips.microphone"></label>
+          <label class="field" data-needs="clips.microphone">Microphone<select data-set="clips.micDevice" id="mic"></select></label>
+          <label class="field" data-needs="clips.microphone">Microphone volume<output></output><input type="range" data-set="clips.micVolume" data-unit="percent" min="0" max="100" step="5"></label>
+          <label class="switch">Separate tracks for game and microphone<input type="checkbox" data-set="clips.separateTracks"></label>
           </div>
         </div>
         <div>
           <div class="card">
-          <h2>Klip otomatis</h2>
-          <label class="switch">Simpan momen bagus sendiri<input type="checkbox" data-set="clips.auto"></label>
-          <div class="field" data-needs="clips.auto">Mulai dari<div class="segments" data-choice="clips.minKills" role="group" aria-label="Jumlah kill minimal">
+          <h2>Automatic clips</h2>
+          <label class="switch">Save good moments automatically<input type="checkbox" data-set="clips.auto"></label>
+          <div class="field" data-needs="clips.auto">Starting from<div class="segments" data-choice="clips.minKills" role="group" aria-label="Minimum kills">
             <button value="1">1 kill</button><button value="2">2K</button><button value="3">3K</button><button value="4">4K</button><button value="5">Ace</button></div></div>
-          <label class="switch" data-needs="clips.auto">Saat aku mati<input type="checkbox" data-set="clips.onDeath"></label>
-          <label class="switch" data-needs="clips.auto">Saat spike di-defuse<input type="checkbox" data-set="clips.onSpikeDefused"></label>
-          <label class="switch" data-needs="clips.auto">Saat menang match<input type="checkbox" data-set="clips.onVictory"></label>
-          <label class="field" data-needs="clips.auto">Sebelum momen<output></output><input type="range" data-set="clips.preSeconds" data-unit="s" min="3" max="20" step="1"></label>
-          <label class="field" data-needs="clips.auto">Sesudah momen<output></output><input type="range" data-set="clips.postSeconds" data-unit="s" min="2" max="15" step="1"></label>
+          <label class="switch" data-needs="clips.auto">When I die<input type="checkbox" data-set="clips.onDeath"></label>
+          <label class="switch" data-needs="clips.auto">When the spike is defused<input type="checkbox" data-set="clips.onSpikeDefused"></label>
+          <label class="switch" data-needs="clips.auto">When I win the match<input type="checkbox" data-set="clips.onVictory"></label>
+          <label class="field" data-needs="clips.auto">Before the moment<output></output><input type="range" data-set="clips.preSeconds" data-unit="s" min="3" max="20" step="1"></label>
+          <label class="field" data-needs="clips.auto">After the moment<output></output><input type="range" data-set="clips.postSeconds" data-unit="s" min="2" max="15" step="1"></label>
           </div>
           <div class="card">
-          <h2>Klip manual dan match</h2>
-          <label class="field">Simpan yang terakhir<output></output><input type="range" data-set="clips.pastSeconds" data-unit="s" min="10" max="40" step="5"></label>
-          <label class="switch">Rekam match penuh juga (lebih berat)<input type="checkbox" data-set="clips.fullMatch"></label>
-          <label class="switch">Tetap menyala di menu utama<input type="checkbox" data-set="clips.inMenu"></label>
+          <h2>Manual clips and matches</h2>
+          <label class="field">Save the last<output></output><input type="range" data-set="clips.pastSeconds" data-unit="s" min="10" max="40" step="5"></label>
+          <label class="switch">Also record full matches (heavier)<input type="checkbox" data-set="clips.fullMatch"></label>
+          <label class="switch">Stay on in the main menu<input type="checkbox" data-set="clips.inMenu"></label>
           </div>
           <div class="card">
-          <h2>Penyimpanan</h2>
-          <div class="field"><span class="path" id="video-folder"></span><button class="button" id="change-folder">Ganti folder</button></div>
-          <p class="hint">Folder ini dipakai bersama semua aplikasi Overwolf.</p>
-          <label class="switch">Hapus klip terlama kalau penuh<input type="checkbox" data-set="clips.autoDelete"></label>
-          <label class="field" data-needs="clips.autoDelete">Batas penyimpanan<output></output><input type="range" data-set="clips.maxGb" data-unit="gb" min="5" max="200" step="5"></label>
-          <p class="hint">Klip favorit tidak pernah dihapus.</p>
+          <h2>Storage</h2>
+          <div class="field"><span class="path" id="video-folder"></span><button class="button" id="change-folder">Change folder</button></div>
+          <p class="hint">All Overwolf apps share this folder.</p>
+          <label class="switch">Delete oldest clips when full<input type="checkbox" data-set="clips.autoDelete"></label>
+          <label class="field" data-needs="clips.autoDelete">Storage limit<output></output><input type="range" data-set="clips.maxGb" data-unit="gb" min="5" max="200" step="5"></label>
+          <p class="hint">Favorite clips are never deleted.</p>
           </div>
           <div class="card">
-          <h2>Dampak ke FPS</h2>
+          <h2>FPS impact</h2>
           <div class="fps" id="fps"></div>
           </div>
         </div>
@@ -163,44 +163,44 @@
     </section>
 
     <section data-view="settings" hidden>
-      <div class="head"><div><h1>Setelan</h1></div></div>
+      <div class="head"><div><h1>Settings</h1></div></div>
       <div class="columns">
         <div>
           <div class="card">
-          <h2>Tombol pintas</h2>
-          <p class="hint">Klik tombolnya, lalu tekan kombinasi baru. Esc untuk batal.</p>
+          <h2>Hotkeys</h2>
+          <p class="hint">Click a key, then press the new combination. Esc to cancel.</p>
           <ul class="rows" id="hotkeys"></ul>
           </div>
         </div>
         <div>
           <div class="card">
-          <h2>Saat bermain</h2>
-          <label class="switch">Tutup jendela ini saat Valorant dibuka<input type="checkbox" data-set="app.closeOnGameStart"></label>
-          <label class="switch">Notifikasi di dalam game<input type="checkbox" data-set="app.toasts"></label>
-          <label class="switch">Bunyi saat klip tersimpan<input type="checkbox" data-set="app.sounds"></label>
-          <p class="hint">Notifikasi ditahan selama kamu masih bertarung, lalu muncul setelah ronde selesai atau kamu mati.</p>
+          <h2>While playing</h2>
+          <label class="switch">Close this window when Valorant starts<input type="checkbox" data-set="app.closeOnGameStart"></label>
+          <label class="switch">In-game notifications<input type="checkbox" data-set="app.toasts"></label>
+          <label class="switch">Sound when a clip is saved<input type="checkbox" data-set="app.sounds"></label>
+          <p class="hint">Notifications wait while you are fighting and appear once the round ends or you die.</p>
           </div>
         </div>
       </div>
     </section>
   </main>
 
-  <dialog id="player" aria-label="Pemutar klip">
+  <dialog id="player" aria-label="Clip player">
     <video id="video" controls></video>
     <img id="still" alt="" hidden>
     <div class="trim" id="trim">
-      <div class="track"><i></i><input type="range" id="from" aria-label="Awal potongan" step="0.1" min="0"><input type="range" id="to" aria-label="Akhir potongan" step="0.1" min="0"></div>
+      <div class="track"><i></i><input type="range" id="from" aria-label="Start of the cut" step="0.1" min="0"><input type="range" id="to" aria-label="End of the cut" step="0.1" min="0"></div>
       <span id="trim-text"></span>
-      <button class="button" id="cut">Simpan potongan</button>
+      <button class="button" id="cut">Save cut</button>
     </div>
     <div class="player-bar">
-      <input type="text" id="title" aria-label="Judul klip" maxlength="80">
+      <input type="text" id="title" aria-label="Clip title" maxlength="80">
       <button class="button" id="favorite"></button>
-      <button class="button" id="external">Buka di pemutar Windows</button>
-      <button class="button" id="folder">Buka folder</button>
-      <button class="button" id="copy">Salin lokasi file</button>
+      <button class="button" id="external">Open in Windows player</button>
+      <button class="button" id="folder">Open folder</button>
+      <button class="button" id="copy">Copy file path</button>
       <button class="button danger" id="delete"></button>
-      <button class="button" id="player-close">Tutup</button>
+      <button class="button" id="player-close">Close</button>
     </div>
   </dialog>
 </body>

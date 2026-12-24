@@ -39,12 +39,12 @@ export class ClipDirector {
   }
 
   death(respawns = false) {
-    if (this.settings.auto && this.settings.onDeath) this.#moment(this.now(), 'Mati');
+    if (this.settings.auto && this.settings.onDeath) this.#moment(this.now(), 'Death');
     if (respawns) this.kills = [];
   }
 
   spikeDefused() { if (this.settings.auto && this.settings.onSpikeDefused) this.#moment(this.now(), 'Defuse'); }
-  victory() { if (this.settings.auto && this.settings.onVictory) this.#moment(this.now(), 'Menang'); }
+  victory() { if (this.settings.auto && this.settings.onVictory) this.#moment(this.now(), 'Victory'); }
 
   /** The hotkey: keep the last N seconds. During an automatic clip it only adds the tag. */
   manual() {

@@ -31,7 +31,7 @@
       log('renameVideo', path, name);
       const old = path.split('\\').pop();
       const url = [...mock.files].find((f) => f.split('/').pop().replaceAll('+', ' ') === old);
-      if (!url || mock.refuseNames) { cb('{"success":false,"error":"file tidak ditemukan"}'); return; }
+      if (!url || mock.refuseNames) { cb('{"success":false,"error":"file not found"}'); return; }
       mock.files.delete(url);
       mock.files.add(url.replace(/[^/]+$/, `${name}.mp4`));
       cb(JSON.stringify(ok({ name: `${name}.mp4` })));
@@ -49,8 +49,8 @@
     },
     settings: { getOverwolfVideosFolder: (cb) => cb(ok({ path: { Value: 'D:\\Videos\\Overwolf' } })), hotkeys: {
       onPressed,
-      get: (cb) => cb(ok({ globals: [['save_clip', 'Simpan klip', 'F8'], ['screenshot', 'Ambil screenshot', 'F7'], ['toggle_mute', 'Nyalakan/matikan auto mute', 'Alt+M'],
-        ['snooze', 'Tunda auto mute', 'Alt+N'], ['open_app', 'Buka atau tutup Gaboto', 'Alt+J']].map(([name, title, binding]) => ({ name, title, binding })) })),
+      get: (cb) => cb(ok({ globals: [['save_clip', 'Save clip', 'F8'], ['screenshot', 'Take screenshot', 'F7'], ['toggle_mute', 'Turn auto mute on or off', 'Alt+M'],
+        ['snooze', 'Snooze auto mute', 'Alt+N'], ['open_app', 'Open or close Gaboto', 'Alt+J']].map(([name, title, binding]) => ({ name, title, binding })) })),
       assign: (hotkey, cb) => { log('assign', hotkey); cb(ok()); },
     } },
     windows: {

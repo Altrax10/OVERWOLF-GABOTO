@@ -118,7 +118,7 @@ namespace AutoMuteAudio
             {
                 var from = OwnVideo(path);
                 if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-                    throw new ArgumentException("nama file tidak sah");
+                    throw new ArgumentException("invalid file name");
                 var folder = Path.GetDirectoryName(from);
                 var to = Path.Combine(folder, name + ".mp4");
                 for (var n = 2; File.Exists(to) && !string.Equals(to, from, StringComparison.OrdinalIgnoreCase); n++)
@@ -136,7 +136,7 @@ namespace AutoMuteAudio
         static string Video(string path)
         {
             if (!string.Equals(Path.GetExtension(path), ".mp4", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
-                throw new FileNotFoundException("file tidak ditemukan");
+                throw new FileNotFoundException("file not found");
             return Path.GetFullPath(path);
         }
 
@@ -145,7 +145,7 @@ namespace AutoMuteAudio
         {
             var full = Video(path);
             if (full.IndexOf("\\Gaboto\\", StringComparison.OrdinalIgnoreCase) < 0)
-                throw new UnauthorizedAccessException("bukan klip Gaboto");
+                throw new UnauthorizedAccessException("not a Gaboto clip");
             return full;
         }
 

@@ -73,7 +73,7 @@ export class Audio {
   deleteVideo(path) { return this.#call('deleteVideo', path); }
 
   #call(method, ...args) {
-    if (!this.plugin) return Promise.resolve({ success: false, error: 'Plugin audio tidak termuat' });
+    if (!this.plugin) return Promise.resolve({ success: false, error: 'The audio plugin did not load' });
     return new Promise((resolve) => {
       this.plugin[method](...args, (json) => resolve(JSON.parse(json)));
     });
