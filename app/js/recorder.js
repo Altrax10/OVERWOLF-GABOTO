@@ -164,6 +164,8 @@ export class Recorder {
     this.failCapture = null;
     this.stream = null;
     this.log = [];
+    /** What the game reported, apart from the log above so a long match cannot push that out. */
+    this.gameLog = [];
     this.queue = Promise.resolve();
     const { replays } = overwolf.media;
     replays.onCaptureError.addListener((e) => this.#stopped(e));
@@ -174,6 +176,10 @@ export class Recorder {
 
   #note(what, detail) {
     this.log = [...this.log.slice(-39), { at: new Date().toISOString(), what, detail }];
+  }
+
+  noteGame(what) {
+    this.gameLog = [...this.gameLog.slice(-59), `${new Date().toISOString()} ${what}`];
   }
 
   /** Calls Overwolf, but never waits forever: some calls get no answer when the game closes. */
@@ -393,6 +399,8 @@ export class Recorder {
       `Menyala: ${this.on}, langkah: ${this.step} (${STEPS[this.step].name})`,
       `Aplikasi yang merekam: ${(apps.streaming ?? []).map((a) => a.displayName).join(', ') || 'tidak ada'}`,
       ...this.log.map((entry) => `${entry.at} ${entry.what} ${JSON.stringify(entry.detail)}`),
+      'Kejadian di game:',
+      ...(this.gameLog.length ? this.gameLog : ['belum ada']),
     ].join('\n');
   }
 }

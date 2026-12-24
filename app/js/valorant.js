@@ -11,7 +11,8 @@ const AGENTS = {
   Clay: 'Raze', Pandemic: 'Viper', Wraith: 'Omen', Hunter: 'Sova', Thorne: 'Sage', Wushu: 'Jett',
   Gumshoe: 'Cypher', Sarge: 'Brimstone', Vampire: 'Reyna', Guide: 'Skye', Stealth: 'Yoru', Rift: 'Astra',
   Grenadier: 'KAY/O', Deadeye: 'Chamber', Sprinter: 'Neon', BountyHunter: 'Fade', Mage: 'Harbor',
-  Aggrobot: 'Gekko', Cable: 'Deadlock', Sequoia: 'Iso', Smonk: 'Clove', Nox: 'Vyse',
+  AggroBot: 'Gekko', Cable: 'Deadlock', Sequoia: 'Iso', Smonk: 'Clove', Nox: 'Vyse',
+  Cashew: 'Tejo', Terra: 'Waylay',
 };
 /** Modes where players respawn, so there are no rounds to count kills in. */
 const RESPAWN_MODES = ['deathmatch', 'hurm', 'team_deathmatch', 'escalation', 'gungame'];
@@ -82,7 +83,8 @@ export function applyEvent(state, event) {
     case 'death':
       return { ...state, alive: false };
     case 'kill':
-      return { ...state, kills: toCount(event.data) ?? state.kills + 1 };
+      // In deathmatch a kill also proves you respawned, in case the health update never came.
+      return { ...state, kills: toCount(event.data) ?? state.kills + 1, alive: state.respawns || state.alive };
     default:
       return state;
   }

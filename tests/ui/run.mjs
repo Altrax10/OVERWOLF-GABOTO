@@ -66,6 +66,7 @@ await page.evaluate(() => gaboto.updateSettings({ clips: { postSeconds: 0.2 } })
 await game(() => { for (let i = 1; i <= 5; i++) { mock.event('kill', i); mock.info({ kill: { kills: i } }); } });
 await wait(500);
 const clips = () => game(() => gaboto.library.clips.map((c) => ({ tags: c.tags, kills: c.kills, map: c.map, agent: c.agent, title: c.title })));
+assert.match(await game(() => gaboto.recorder.report()), /kill 5/);
 assert.deepEqual(await clips(), [{ tags: ['Ace'], kills: 5, map: 'Ascent', agent: 'Jett', title: '' }]);
 assert.equal(await game(() => mock.calls.some((c) => c[0] === 'window' && c[1] === 'toast')), false, 'no toast during the fight');
 

@@ -44,3 +44,11 @@ test('reads values that arrive as JSON text', () => {
   assert.deepEqual(s.score, { won: 9, lost: 2 });
   assert.equal(s.respawns, true);
 });
+
+test('in deathmatch a kill means you are alive again', () => {
+  let s = info(live(), { game_info: { scene: 'Ascent' }, match_info: { game_mode: '{"mode":"deathmatch"}', round_phase: 'combat' } });
+  s = applyEvent(s, { name: 'death', data: 1 });
+  assert.equal(situationOf(s), 'dead');
+  s = applyEvent(s, { name: 'kill', data: 1 });
+  assert.equal(situationOf(s), 'combat');
+});

@@ -246,6 +246,7 @@ class App {
     const before = this.state;
     this.state = next;
     if (!before.inMatch && next.inMatch && this.settings.clips.fullMatch) this.recorder.startMatch(this.settings.clips, this.#matchInfo());
+    this.#noteGame(before, next);
     if (!catchUp) this.#direct(before, next);
     if (before.inMatch && !next.inMatch) this.recorder.stopMatch();
 
@@ -257,6 +258,14 @@ class App {
     this.#syncRecorder();
     if (this.situation !== 'combat') this.#nextToast();
     this.changed();
+  }
+
+  /** Shows in the report whether kills arrive, when an automatic clip is missing. */
+  #noteGame(before, next) {
+    const { auto, minKills } = this.settings.clips;
+    if (next.mode !== before.mode) this.recorder.noteGame(`mode ${next.mode}, klip otomatis ${auto ? `mulai ${minKills} kill` : 'mati'}`);
+    if (situationOf(next) !== situationOf(before)) this.recorder.noteGame(`situasi ${situationOf(next)}`);
+    if (next.kills !== before.kills) this.recorder.noteGame(`kill ${next.kills}`);
   }
 
   #direct(before, next) {
