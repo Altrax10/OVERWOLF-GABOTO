@@ -59,8 +59,8 @@ test('a failed answer leaves the list alone', async () => {
 });
 
 /** A disk that knows its files by path, as the plugin does. */
-function withDisk(plays = () => true) {
-  const disk = new Set(); const log = [];
+function withDisk(lengthOf = () => 10) {
+  const disk = new Set(); const log = []; const joined = [];
   const data = {};
   const files = {
     rename: async (path, name) => {
@@ -70,15 +70,17 @@ function withDisk(plays = () => true) {
       return { success: true, name: `${name}.mp4` };
     },
     remove: async (path) => ({ success: disk.delete(path) }),
-    plays: async (url) => plays(url),
+    lengthOf: async (url) => lengthOf(url),
+    wait: async () => {},
     log: (what) => log.push(what),
   };
   const overwolf = {
     settings: { getOverwolfVideosFolder: (cb) => cb({ success: true, path: { Value: 'D:\\Videos' } }) },
     io: { fileExists: (path, cb) => cb({ success: true, found: disk.has(path) }) },
-    media: { videos: { getVideos: (cb) => cb({ success: true, videos: [...disk] }), deleteVideo: (_, cb) => cb({ success: false, error: 'unknown video' }) } },
+    media: { videos: { getVideos: (cb) => cb({ success: true, videos: [...disk] }), deleteVideo: (_, cb) => cb({ success: false, error: 'unknown video' }),
+      createVideoCompositionFiles: (urls, name, cb) => { joined.push(urls); cb({ success: true, url: `file:///${name}`, path: `D:\\${name}` }); } } },
   };
-  return { disk, log, library: new Library(overwolf, { getItem: (k) => data[k] ?? null, setItem: (k, v) => { data[k] = v; } }, files) };
+  return { disk, log, joined, library: new Library(overwolf, { getItem: (k) => data[k] ?? null, setItem: (k, v) => { data[k] = v; } }, files) };
 }
 const WHEN = new Date(2026, 11, 24, 19, 19, 28).getTime();
 const onDisk = `D:\\Videos\\Gaboto\\${FOLDER.replace('/', '\\')}\\VALORANT 12-24-2026 19-19-28-289.mp4`;
@@ -105,7 +107,7 @@ test('renaming keeps the entry, its favorite and its picture, and the file is no
 });
 
 test('a name that Overwolf cannot open is taken back', async () => {
-  const { library, disk } = withDisk(() => false);
+  const { library, disk } = withDisk(() => 0);
   disk.add(onDisk);
   library.add(ACE);
   await library.tidyNames();
@@ -143,4 +145,52 @@ test('clips saved by the Indonesian version stay, in English and with their favo
   assert.deepEqual(clips.map((c) => [c.id, c.tags.join(), c.title, c.favorite]),
     [['a', 'Death,3K', '', true], ['b', 'Old clip', 'Old clip (cut)', false], ['c', 'Victory', 'Mati lampu', true]]);
   assert.equal(clipFromFile('C:\\Gaboto\\2026-12-24_19-19-28_Klip-lama.mp4').title, 'Old clip');
+});
+
+const part = (n, patch) => ({ kind: 'clip', url: `part${n}.mp4`, path: `D:\\part${n}.mp4`, thumbnail: `pic${n}`, createdAt: WHEN + n * 1000, streak: 's', map: 'Ascent', agent: 'Jett', ...patch });
+
+test('the clip with the whole ace replaces the 4K before it', async () => {
+  const { library, joined } = withDisk();
+  library.add(part(1, { fit: 'whole', kills: 4, tags: ['4K'], favorite: true }));
+  library.add(part(2, { fit: 'whole', kills: 5, tags: ['Ace'] }));
+  library.add(part(3, { streak: 'other', fit: 'whole', kills: 2, tags: ['2K'] }));
+  await library.mergeStreaks();
+  assert.deepEqual(library.clips.map((c) => [c.url, c.favorite]), [['part3.mp4', false], ['part2.mp4', true]]);
+  assert.deepEqual(joined, []);
+});
+
+test('parts of an ace that took longer than the buffer are joined in order', async () => {
+  const { library, joined } = withDisk((url) => (url.startsWith('file') ? 20 : 10));
+  library.add(part(1, { fit: 'whole', kills: 4, tags: ['4K', 'Manual'] }));
+  library.add(part(2, { fit: 'next', kills: 5, tags: ['Ace'] }));
+  await library.mergeStreaks();
+  assert.deepEqual(joined, [['part1.mp4', 'part2.mp4']]);
+  assert.equal(library.clips.length, 1);
+  const [clip] = library.clips;
+  assert.deepEqual([clip.tags, clip.kills, clip.duration, clip.thumbnail], [['Ace', 'Manual'], 5, 20000, 'pic1']);
+});
+
+test('parts stay when the joined video is not complete, and say that they belong together', async () => {
+  const { library } = withDisk((url) => (url.startsWith('file') ? 3 : 10));
+  library.add(part(1, { fit: 'whole', kills: 4, tags: ['4K'] }));
+  library.add(part(2, { fit: 'next', kills: 5, tags: ['Ace'] }));
+  await library.mergeStreaks();
+  assert.deepEqual(library.clips.map((c) => c.title), ['Ace, part 2', 'Ace, part 1']);
+});
+
+test('nothing is merged while one of the clips is being watched', async () => {
+  const { library } = withDisk();
+  library.watching = library.add(part(1, { fit: 'whole', kills: 4, tags: ['4K'] })).id;
+  library.add(part(2, { fit: 'whole', kills: 5, tags: ['Ace'] }));
+  await library.mergeStreaks();
+  assert.equal(library.clips.length, 2);
+});
+
+test('clips that were split before can be joined by hand', async () => {
+  const { library } = withDisk((url) => (url.startsWith('file') ? 20 : 10));
+  const a = library.add(part(1, { streak: undefined, kills: 4, tags: ['4K'] }));
+  const b = library.add(part(2, { streak: undefined, kills: 5, tags: ['Ace'] }));
+  assert.equal((await library.join([b.id])).success, false);
+  assert.equal((await library.join([b.id, a.id])).success, true);
+  assert.deepEqual(library.clips.map((c) => c.tags), [['Ace']]);
 });

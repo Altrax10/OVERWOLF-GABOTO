@@ -1,6 +1,6 @@
 /** Wraps Overwolf's replay buffer (clips) and full match recording. */
 
-import { MAX_PAST_SECONDS } from './clip-director.js';
+import { FUTURE_MS, MAX_PAST_SECONDS } from './clip-director.js';
 
 export const RESOLUTIONS = {
   480: { name: '480p', width: 854, height: 480, mbps: 7 },
@@ -145,7 +145,6 @@ const ANSWER_MS = 20000;
 /** Starting took 68 seconds on a real PC, and asking again in the meantime only confuses Overwolf. */
 const START_MS = 150000;
 /** How long a clip runs on after the request. With 0 Overwolf never ends the clip by itself. */
-const FUTURE_MS = 1000;
 const STEP_KEY = 'gaboto.recorderStep';
 const signature = (clips) => [clips.resolution, clips.fps, clips.bitrate, clips.encoder, clips.preset, clips.gameOnly, clips.microphone, clips.micDevice].join('|');
 
@@ -349,13 +348,18 @@ export class Recorder {
       if (!this.on) { this.events.onError('The clip was not saved because the recorder is restarting.'); return; }
       this.capture = true;
       // An earlier clip may still have been saving, so reach back that much further.
-      const past = Math.min(MAX_PAST_SECONDS * 1000, pastMs + Date.now() - askedAt);
+      const wanted = pastMs + Date.now() - askedAt;
+      const past = Math.min(MAX_PAST_SECONDS * 1000, wanted);
+      // The start has left the buffer, so this clip cannot replace the one before it.
+      if (wanted > past + 500 && meta.fit) meta = { ...meta, fit: 'apart' };
       const result = await this.#call('capture', (cb) => {
         this.overwolf.media.replays.capture(Math.round(past), FUTURE_MS, cb, (started) => {
           this.#note('saving started', started);
           if (!started.success) cb(started);
         });
       });
+      // If saving emptied the buffer, this one starts after the last clip instead of covering it.
+      if (meta.fit === 'whole' && result.duration < past - 3000) meta = { ...meta, fit: 'next' };
       this.#finish(result, meta);
     });
   }

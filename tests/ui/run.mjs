@@ -188,6 +188,7 @@ await page.click('.clip >> nth=3', { modifiers: ['Shift'] });
 assert.equal(await chosen(), 4, 'shift picks a range');
 assert.equal(await page.evaluate(() => document.querySelector('#player').open), false);
 await page.click('.clip >> nth=1');
+assert.equal(await page.isDisabled('#select-join'), false);
 await page.click('#select-delete');
 assert.equal(await page.textContent('#select-delete'), 'Really delete 3, including 1 favorite?');
 await wait(200);
@@ -208,6 +209,18 @@ assert.equal(await chosen(), await page.locator('.clip').count(), 'hidden clips 
 await page.keyboard.press('Escape');
 assert.ok(await page.isHidden('#select-bar'));
 await page.click('#filters >> text=All');
+if (process.env.CLIP) {
+  // The joined file is as long as one part here, so it does not count as complete and both parts stay.
+  await game(() => { gaboto.library.files.wait = async () => {}; });
+  await page.click('#select-start');
+  await page.click('.clip >> nth=0');
+  await page.click('.clip >> nth=1');
+  await page.click('#select-join');
+  await page.waitForSelector('#error:not([hidden])');
+  assert.match(await page.textContent('#error p'), /could not be joined: the joined clip is not complete/);
+  assert.equal((await clips()).length, total - 2);
+  await page.click('#dismiss');
+}
 await game(() => { overwolf.media.videos.deleteVideo = (url, cb) => cb({ success: false, error: 'file in use' }); });
 await page.click('#select-start');
 await page.click('.clip >> nth=0');

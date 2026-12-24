@@ -82,6 +82,7 @@
         getVideos: (cb) => cb(ok({ videos: [...mock.files] })),
         getVideosSize: (cb) => cb(ok({ totalSizeGbs: mock.sizeGb })),
         deleteVideo: (url, cb) => { mock.files.delete(url); cb(ok()); },
+        createVideoCompositionFiles: (files, name, cb) => { log('join', files, name); mock.files.add(name); cb(ok({ url: name, path: `C:\\${name}` })); },
         createVideoComposition: (url, segments, cb) => { log('trim', segments); cb(ok({ url: 'cut.mp4', path: 'C:\\cut.mp4' })); },
       },
     },

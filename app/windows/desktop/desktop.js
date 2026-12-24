@@ -349,6 +349,7 @@ function renderSelection() {
   $('#select-delete').classList.remove('sure');
   $('#select-delete').textContent = 'Delete';
   $('#select-delete').disabled = count === 0;
+  $('#select-join').disabled = count < 2;
 }
 
 $('#select-start').onclick = () => selectClips(true);
@@ -359,6 +360,22 @@ $('#select-all').onclick = () => {
   selected = new Set(selected.size === ids.length ? [] : ids);
   renderSelection();
 };
+$('#select-join').onclick = async () => {
+  if (deleting) return;
+  deleting = true;
+  const buttons = [...$('#select-bar').querySelectorAll('button')];
+  for (const button of buttons) button.disabled = true;
+  $('#select-join').textContent = 'Joining...';
+  const result = await app.library.join([...selected]);
+  deleting = false;
+  $('#select-join').textContent = 'Join';
+  for (const button of buttons) button.disabled = false;
+  selectClips(false);
+  app.changed();
+  app.tidyNames();
+  if (!result.success) app.fail(`Clips could not be joined: ${result.error}`);
+};
+
 $('#select-delete').onclick = async () => {
   if (deleting) return;
   const button = $('#select-delete');

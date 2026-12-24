@@ -1,6 +1,8 @@
 /** The list of saved clips. Video files stay in Overwolf's own video folder. */
 
 const KEY = 'gaboto.clips';
+const JOIN_CHECKS = 8;
+const JOIN_CHECK_MS = 2000;
 
 /** The bare file name, since one video can be written as an Overwolf url (with + for a space) or as a path. */
 function fileName(location) {
@@ -63,7 +65,7 @@ export function clipFromFile(location, now = Date.now()) {
 }
 
 export class Library {
-  /** @param {{rename: Function, remove: Function, plays: Function, log: Function}} [files] Works on the video files themselves. */
+  /** @param {{rename: Function, remove: Function, lengthOf: Function, log: Function}} [files] Works on the video files themselves. */
   constructor(overwolf, storage, files = null) {
     this.files = files;
     /** The clip that is open in the player. Its file is left alone. */
@@ -130,7 +132,7 @@ export class Library {
     const before = { url: clip.url, path: clip.path };
     const at = (location) => location.replace(/[^\\/]+$/, result.name);
     this.update(clip.id, { url: at(clip.url), path: at(path), named: true });
-    if (await this.files.plays(clip.url)) return;
+    if (await this.files.lengthOf(clip.url)) return;
     // Overwolf cannot find it under its new name, so nothing gets renamed any more.
     this.keepNames = true;
     const back = await this.files.rename(clip.path, fileName(path).replace(/\.mp4$/i, ''));
@@ -147,9 +149,13 @@ export class Library {
 
   /** Deletes the video file first, so a failed delete keeps the entry. */
   async remove(id) {
+    await this.renaming;
+    return this.#removeNow(id);
+  }
+
+  async #removeNow(id) {
     const clip = this.clips.find((c) => c.id === id);
     if (!clip) return { success: true };
-    await this.renaming;
     const result = clip.kind === 'image' ? { success: true }
       : await new Promise((resolve) => this.overwolf.media.videos.deleteVideo(clip.url, resolve));
     if (!result.success && await this.#fileExists(clip)) {
@@ -164,6 +170,84 @@ export class Library {
   #fileExists(clip) {
     if (!clip.path) return Promise.resolve(true);
     return new Promise((resolve) => this.overwolf.io.fileExists(clip.path, (r) => resolve(!r.success || r.found)));
+  }
+
+  /** Makes one clip of the clips that hold the kills of one round, so an ace is not a 4K and an ending. */
+  mergeStreaks() {
+    this.renaming = this.renaming.then(async () => {
+      const ids = new Set(this.clips.map((c) => c.streak).filter(Boolean));
+      for (const id of ids) {
+        const parts = this.clips.filter((c) => c.streak === id).sort((a, b) => a.createdAt - b.createdAt);
+        if (parts.length < 2 || parts.some((c) => c.id === this.watching)) continue;
+        const start = parts.findLastIndex((c) => c.fit === 'whole');
+        for (const old of parts.splice(0, Math.max(0, start))) await this.#replace(old, parts.at(-1));
+        if (parts.length < 2) continue;
+        if (parts.some((c) => c.fit === 'apart') || !(await this.#join(parts)).success) this.#numberParts(parts);
+      }
+    }).catch((error) => this.files?.log(`merge: ${error.message}`));
+    return this.renaming;
+  }
+
+  /** The newer clip shows everything the old one does. */
+  async #replace(old, by) {
+    this.update(by.id, { favorite: by.favorite || old.favorite, title: by.title || old.title });
+    const result = await this.#removeNow(old.id);
+    if (!result.success) this.update(old.id, { streak: undefined, fit: undefined });
+  }
+
+  #numberParts(parts) {
+    const name = parts.at(-1).tags.join(', ');
+    parts.forEach((c, i) => this.update(c.id, {
+      streak: undefined, fit: undefined, ...(!c.title && { title: `${name}, part ${i + 1}`, named: false }),
+    }));
+  }
+
+  /** Puts clips behind each other in one file, oldest first. The parts go only once the new file proves complete. */
+  join(ids) {
+    const run = this.renaming.then(() => {
+      const parts = this.clips.filter((c) => ids.includes(c.id) && c.kind !== 'image').sort((a, b) => a.createdAt - b.createdAt);
+      return parts.length < 2 ? { success: false, error: 'choose at least two videos' } : this.#join(parts);
+    }).catch((error) => ({ success: false, error: error.message }));
+    this.renaming = run;
+    return run;
+  }
+
+  async #join(parts) {
+    if (!this.files) return { success: false, error: 'the audio plugin did not load' };
+    const best = parts.reduce((a, b) => (b.kills >= a.kills ? b : a));
+    const seconds = [];
+    for (const part of parts) seconds.push(await this.files.lengthOf(part.url));
+    const total = seconds.reduce((a, b) => a + b, 0);
+    if (seconds.includes(0)) return { success: false, error: 'a clip cannot be read' };
+    const result = await new Promise((resolve) => this.overwolf.media.videos.createVideoCompositionFiles(
+      parts.map((c) => c.url), `${niceName(best)}_full.mp4`, resolve));
+    this.files.log(`join ${parts.length} clips: ${JSON.stringify(result)}`);
+    if (!result.success || !result.url) return { success: false, error: result.error ?? 'Overwolf gave no video' };
+    // Overwolf may answer before the file is finished.
+    let length = 0;
+    for (let i = 0; i < JOIN_CHECKS && length < total * 0.9; i++) {
+      if (i) await this.files.wait(JOIN_CHECK_MS);
+      length = await this.files.lengthOf(result.url);
+    }
+    if (length < total * 0.9) {
+      this.files.log(`joined clip is ${length} of ${total} seconds`);
+      await new Promise((resolve) => this.overwolf.media.videos.deleteVideo(result.url, resolve));
+      return { success: false, error: 'the joined clip is not complete' };
+    }
+    const { id: _, named, ...rest } = best;
+    const clip = this.add({
+      ...rest, url: result.url, path: result.path, duration: length * 1000,
+      thumbnail: parts[0].thumbnail, createdAt: parts.at(-1).createdAt, fit: rest.streak && 'whole',
+      favorite: parts.some((c) => c.favorite), title: best.title || parts.find((c) => c.title)?.title || '',
+      tags: [...new Set([...best.tags, ...parts.flatMap((c) => c.tags).filter((t) => !/^(Kill|\dK|Ace)$/.test(t))])],
+    });
+    for (const part of parts) {
+      const removed = await this.#removeNow(part.id);
+      if (!removed.success) this.update(part.id, { streak: undefined, fit: undefined });
+    }
+    this.clips.sort((a, b) => b.createdAt - a.createdAt);
+    this.#save();
+    return { success: true, clip };
   }
 
   usedGb() {
@@ -188,7 +272,7 @@ export class Library {
     const segments = { segments: [{ startTime: Math.round(startMs), endTime: Math.round(endMs) }] };
     const result = await new Promise((resolve) => this.overwolf.media.videos.createVideoComposition(source.url, segments, resolve));
     if (!result.success) return result;
-    const { id: _, createdAt, favorite, named, ...rest } = source;
+    const { id: _, createdAt, favorite, named, streak, fit, ...rest } = source;
     const clip = this.add({
       ...rest, url: result.url, path: result.path, duration: endMs - startMs,
       title: `${source.title || source.tags.join(' ')} (cut)`,

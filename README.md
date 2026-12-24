@@ -32,7 +32,7 @@ Semua bisa diganti di halaman Settings.
 
 - Browser diatur satu aplikasi penuh. Kalau YouTube di Chrome didiamkan, semua tab Chrome ikut diam.
 - Merekam selalu memakai sedikit tenaga kartu grafis. Halaman Recorder punya tes untuk mengukur dampaknya di PC-mu, dan perekam bisa dimatikan.
-- Buffer Overwolf menyimpan paling lama 40 detik ke belakang. Kalau kill terus bertambah lebih lama dari itu, klipnya dibagi.
+- Buffer Overwolf menyimpan paling lama 40 detik ke belakang. Kalau pertarungan satu ronde lebih lama dari itu, bagian-bagiannya disambung jadi satu klip setelah kamu selesai bertarung.
 - Overwolf membatasi rekaman sampai 120 FPS.
 - Kalau PC menolak setelan perekam, Gaboto mencoba setelan yang lebih sederhana sendiri. Tombol Copy report di halaman Recorder menyalin penyebabnya.
 - Klip merekam suara game saja (perlu Windows 10 versi 2004 ke atas). Musikmu tidak ikut terekam.
