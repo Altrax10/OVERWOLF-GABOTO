@@ -74,8 +74,12 @@
     streaming: {
       onStopStreaming: event(), onStreamingError: event(),
       getCapabilities: (cb) => cb(ok({
-        video: [{ name: 'X264', enabled: true }, { name: 'NVIDIA_NVENC_NEW', enabled: true, valid: true }],
-        audio: [{ device_id: 'm1', display_name: 'Mikrofon (HyperX)', can_record: true }], audioProcessCaptureSupported: true,
+        video: { encoders: [
+          { name: 'X264', display_name: 'X264 (uses CPU)', enabled: true, valid: true },
+          { name: 'NVIDIA_NVENC_NEW', display_name: 'NVIDIA® NVENC New (uses GPU)', enabled: true, valid: true },
+          { name: 'NVIDIA_NVENC_HEVC', display_name: 'NVIDIA® NVENC HEVC (uses GPU)', enabled: true, valid: true, presets: ['HIGH_PERFORMANCE'] },
+        ] },
+        audio: { devices: [{ device_id: 'm1', display_name: 'Mikrofon (HyperX)', can_record: true }], audioProcessCaptureSupported: true },
       })),
       getActiveRecordingApps: (cb) => cb(ok({ streaming: [] })),
     },

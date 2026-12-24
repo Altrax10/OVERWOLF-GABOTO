@@ -155,6 +155,7 @@ assert.equal((await clips()).length, before - 1);
 
 await visit('recorder');
 assert.match(await page.textContent('#rec-detail'), /menolak setelan pilihanmu/);
+assert.match(await page.textContent('#encoder'), /NVIDIA NVENC HEVC/);
 await game(() => { mock.rejects = null; });
 await page.selectOption('[data-set="clips.resolution"]', '1080');
 await page.click('[data-choice="clips.fps"] >> text=120');

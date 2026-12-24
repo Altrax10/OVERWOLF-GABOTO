@@ -25,8 +25,27 @@ const X264 = ENCODERS[ENCODERS.length - 1];
 export function usableEncoders(available) {
   const usable = (available ?? []).filter((e) => e.enabled && e.valid !== false);
   const known = ENCODERS.filter((e) => usable.some((u) => u.name === e.name));
-  const other = usable.filter((u) => !ENCODERS.some((e) => e.name === u.name)).map((u) => ({ name: u.name, label: u.display_name ?? u.name }));
+  const other = usable.filter((u) => !ENCODERS.some((e) => e.name === u.name)).map((u) => {
+    const label = (u.display_name ?? u.name).replace(/®/g, '').replace(/\s*\(uses .*\)$/, '');
+    // HEVC and AV1 versions take the same presets as the H.264 encoder of that brand.
+    const brand = ENCODERS.find((e) => u.name.startsWith(e.name) && e.presets?.fast && u.presets?.includes(e.presets.fast));
+    return { name: u.name, label, presets: brand?.presets };
+  });
   return known.length + other.length ? [...known, ...other] : [X264];
+}
+
+/**
+ * Reads getCapabilities. Overwolf 0.31x answers {video: {encoders}, audio: {devices,
+ * audioProcessCaptureSupported}}, while its published types describe plain lists.
+ */
+export function readCapabilities(result) {
+  const { video, audio } = result;
+  const devices = Array.isArray(audio) ? audio : audio?.devices ?? [];
+  return {
+    encoders: usableEncoders(Array.isArray(video) ? video : video?.encoders),
+    filteredAudio: (audio?.audioProcessCaptureSupported ?? result.audioProcessCaptureSupported) === true,
+    mics: devices.filter((d) => d.can_record).map((d) => ({ id: d.device_id, name: d.display_name })),
+  };
 }
 
 export function bitrateMbps(clips) {
@@ -36,13 +55,13 @@ export function bitrateMbps(clips) {
 
 /**
  * Overwolf's recorder refuses some settings on some PCs without saying which one. Each step asks
- * for less than the one before, and the last step leaves everything to Overwolf.
+ * for less than the one before. The processor comes last because it costs the most FPS.
  */
 export const STEPS = [
   { name: 'setelan pilihanmu' },
   { name: 'suara dan encoder standar', plain: true },
-  { name: 'encoder lain, maksimal 60 FPS', plain: true, nextEncoder: true, maxFps: 60 },
   { name: 'setelan bawaan Overwolf', overwolf: true },
+  { name: 'prosesor, maksimal 60 FPS', plain: true, software: true, maxFps: 60 },
 ];
 
 /**
@@ -57,7 +76,7 @@ export function captureSettings(clips, pc, folder, stepIndex = 0) {
   if (step.overwolf) return { settings: { video: { buffer_length, sub_folder_name: folder }, audio: { mic, game } } };
 
   let encoder = pc.encoders.find((e) => e.name === clips.encoder) ?? pc.encoders[0];
-  if (step.nextEncoder) encoder = pc.encoders.find((e) => e !== encoder && !e.software) ?? encoder;
+  if (step.software) encoder = X264;
   const video = {
     fps: Math.min(clips.fps, step.maxFps ?? Infinity),
     max_kbps: bitrateMbps(clips) * 1000,
@@ -149,10 +168,10 @@ export class Recorder {
   }
 
   /** Calls Overwolf, but never waits forever: some calls get no answer when the game closes. */
-  #call(name, fn) {
+  #call(name, fn, quiet = false) {
     return new Promise((resolve) => {
       const timer = setTimeout(() => done({ success: false, error: 'Overwolf tidak menjawab' }), ANSWER_MS);
-      const done = (result) => { clearTimeout(timer); this.#note(name, result); resolve(result); };
+      const done = (result) => { clearTimeout(timer); if (!quiet) this.#note(name, result); resolve(result); };
       if (name === 'capture' || name === 'stopCapture') this.failCapture = done;
       fn(done);
     });
@@ -160,18 +179,21 @@ export class Recorder {
 
   /** Runs one recorder change at a time, since Overwolf refuses overlapping ones. */
   #serial(task) {
-    this.queue = this.queue.then(task, task);
+    this.queue = this.queue.then(task).catch((error) => {
+      // A mistake in Gaboto itself. Without this it would fail in silence.
+      this.#note('kesalahan Gaboto', String(error?.stack ?? error));
+      this.capture = null;
+      this.retryAt = Date.now() + GIVE_UP_MS;
+      this.events.onError(`Kesalahan di Gaboto: ${error?.message ?? error}. Kirim laporannya lewat tombol Salin laporan.`);
+    });
     return this.queue;
   }
 
   async detect() {
     if (this.pc) return this.pc;
-    const result = await this.#call('getCapabilities', (cb) => this.overwolf.streaming.getCapabilities(cb));
-    const pc = {
-      encoders: usableEncoders(result.video),
-      filteredAudio: result.audioProcessCaptureSupported === true,
-      mics: (result.audio ?? []).filter((d) => d.can_record).map((d) => ({ id: d.device_id, name: d.display_name })),
-    };
+    const result = await this.#call('getCapabilities', (cb) => this.overwolf.streaming.getCapabilities(cb), true);
+    const pc = readCapabilities(result);
+    this.#note('PC', { success: result.success, encoders: pc.encoders.map((e) => e.name), filteredAudio: pc.filteredAudio, mics: pc.mics.length });
     if (result.success) this.pc = pc;
     return pc;
   }

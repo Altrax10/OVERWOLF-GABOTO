@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Audio } from '../app/js/audio.js';
 import { Library } from '../app/js/library.js';
-import { Recorder, captureSettings, reasonOf, replayIds, usableEncoders } from '../app/js/recorder.js';
+import { Recorder, captureSettings, readCapabilities, reasonOf, replayIds, usableEncoders } from '../app/js/recorder.js';
 import { DEFAULTS, loadSettings } from '../app/js/settings.js';
 
 const storage = (initial = {}) => {
@@ -11,7 +11,23 @@ const storage = (initial = {}) => {
 };
 const event = () => { const fns = []; return { addListener: (f) => fns.push(f), fire: (e) => fns.forEach((f) => f(e)) }; };
 
-function fakeOverwolf({ turnOn = () => ({ success: true }), silentCapture = false } = {}) {
+/** Trimmed from the answer of a real PC (Overwolf, December 2026). */
+const REAL_PC = {
+  success: true,
+  video: { encoders: [
+    { name: 'INTEL', display_name: 'Intel® Quick Sync (uses iGPU)', enabled: false, valid: false, error_description: 'Not Supported' },
+    { name: 'X264', display_name: 'X264 (uses CPU)', enabled: true, valid: true, presets: ['ULTRAFAST'] },
+    { name: 'NVIDIA_NVENC_NEW', display_name: 'NVIDIA® NVENC New (uses GPU)', enabled: true, valid: true, presets: ['DEFAULT', 'HIGH_PERFORMANCE'] },
+    { name: 'NVIDIA_NVENC_HEVC', display_name: 'NVIDIA® NVENC HEVC (uses GPU)', enabled: true, valid: true, presets: ['DEFAULT', 'HIGH_PERFORMANCE'] },
+    { name: 'AMD_AMF', display_name: 'AMD® HW H.264 (uses GPU)', enabled: false, valid: false },
+  ] },
+  audio: {
+    devices: [{ display_name: 'Speakers', device_id: 'out', can_record: false }, { display_name: 'Microphone', device_id: 'in', can_record: true }],
+    audioProcessCaptureSupported: true,
+  },
+};
+
+function fakeOverwolf({ turnOn = () => ({ success: true }), silentCapture = false, capabilities = () => REAL_PC } = {}) {
   const calls = [];
   const ow = {
     calls,
@@ -31,7 +47,7 @@ function fakeOverwolf({ turnOn = () => ({ success: true }), silentCapture = fals
     },
     streaming: {
       onStopStreaming: event(), onStreamingError: event(),
-      getCapabilities: (cb) => cb({ success: true, video: [{ name: 'NVIDIA_NVENC_NEW', enabled: true }, { name: 'INTEL', enabled: true }], audioProcessCaptureSupported: true }),
+      getCapabilities: (cb) => cb(capabilities()),
       getActiveRecordingApps: (cb) => cb({ success: true, streaming: [] }),
     },
   };
@@ -67,8 +83,27 @@ test('higher FPS gets more bitrate, and each fallback asks for less', () => {
   const video = (step) => captureSettings(clips({ fps: 120 }), pc(), 'x', step).settings.video;
   assert.deepEqual([video(0).fps, video(0).max_kbps, video(0).encoder.config.preset], [120, 12000, 'HIGH_PERFORMANCE']);
   assert.equal(video(1).encoder.config, undefined);
-  assert.deepEqual([video(2).fps, video(2).encoder.name], [60, 'INTEL']);
-  assert.equal(video(3).override_overwolf_setting, undefined);
+  assert.equal(video(2).override_overwolf_setting, undefined);
+  assert.deepEqual([video(3).fps, video(3).encoder.name], [60, 'X264']);
+});
+
+test('reads the capabilities of a real PC', () => {
+  const real = readCapabilities(REAL_PC);
+  assert.deepEqual(real.encoders.map((e) => e.name), ['NVIDIA_NVENC_NEW', 'X264', 'NVIDIA_NVENC_HEVC']);
+  assert.equal(real.encoders[2].label, 'NVIDIA NVENC HEVC');
+  assert.equal(real.encoders[2].presets.fast, 'HIGH_PERFORMANCE');
+  assert.equal(real.filteredAudio, true);
+  assert.deepEqual(real.mics, [{ id: 'in', name: 'Microphone' }]);
+  assert.equal(readCapabilities({ success: false }).encoders[0].name, 'X264');
+});
+
+test('a mistake inside Gaboto is shown, and does not block the recorder for good', async () => {
+  const { recorder, errors } = setup({ capabilities: () => ({ success: true, video: { encoders: 'x' } }) });
+  await recorder.turnOn(clips());
+  assert.match(errors[0], /Kesalahan di Gaboto/);
+  assert.match(await recorder.report(), /kesalahan Gaboto/);
+  await recorder.turnOff();
+  assert.equal(recorder.retryAt, 0);
 });
 
 test('shows the reason of an error, not only its type', () => {
