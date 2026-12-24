@@ -74,7 +74,7 @@ export function bitrateMbps(clips, size = null) {
 export const STEPS = [
   { name: 'your own settings' },
   { name: 'standard sound and encoder', plain: true },
-  { name: 'Overwolf's default settings', overwolf: true },
+  { name: "Overwolf's default settings", overwolf: true },
   { name: 'the processor, 60 FPS at most', plain: true, software: true, maxFps: 60 },
 ];
 

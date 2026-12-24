@@ -545,7 +545,7 @@ function renderRecorder() {
   if (recorder.pc) {
     renderPc(recorder.pc);
     if (recorder.pc.encoders[0].software) text.push('Your graphics card has no built-in recorder, so the processor does the work. Use 720p at 30 FPS.');
-    if (clips.gameOnly && !recorder.pc.filteredAudio) text.push('This version of Windows cannot record only Valorant's sound, so music is recorded too.');
+    if (clips.gameOnly && !recorder.pc.filteredAudio) text.push("This version of Windows cannot record only Valorant's sound, so music is recorded too.");
   }
   $('#rec-detail').textContent = text.join(' ');
   $('#rec-hero').dataset.state = !clips.enabled ? 'off' : recorder.on ? 'recording' : 'ready';

@@ -100,7 +100,7 @@ test('a mistake inside Gaboto is shown, and does not block the recorder for good
   const { recorder, errors } = setup({ capabilities: () => ({ success: true, video: { encoders: 'x' } }) });
   await recorder.turnOn(clips());
   assert.match(errors[0], /Error in Gaboto/);
-  assert.match(await recorder.report(), /kesalahan Gaboto/);
+  assert.match(await recorder.report(), /Gaboto error/);
   await recorder.turnOff();
   assert.equal(recorder.retryAt, 0);
 });
@@ -193,7 +193,7 @@ test('when nothing works the user hears it once, not on every game event', async
 test('another recording app is named as the cause without trying other settings', async () => {
   const { ow, recorder, errors } = setup({ turnOn: () => ({ success: false, reason: 'Another app is using the replay service.' }) });
   await recorder.turnOn(clips());
-  assert.match(errors[0], /Aplikasi Overwolf lain/);
+  assert.match(errors[0], /Another Overwolf app/);
   assert.equal(ow.calls.filter((c) => c === 'turnOn').length, 1);
 });
 
