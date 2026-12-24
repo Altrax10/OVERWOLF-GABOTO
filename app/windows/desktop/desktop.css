@@ -121,7 +121,7 @@ select { background: var(--raised); border: 0; border-radius: 8px; padding: 7px 
 .clip small { color: var(--soft); font-size: 13px; }
 .select-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; margin-bottom: 20px; border-radius: 8px; background: var(--panel); }
 .select-bar p { margin-right: auto; font-variant-numeric: tabular-nums; }
-.thumb i { display: none; position: absolute; right: 8px; top: 8px; width: 24px; height: 24px; border-radius: 6px; background: #0f1b1ee0; box-shadow: inset 0 0 0 2px var(--soft); }
+.thumb i { display: none; position: absolute; z-index: 1; right: 8px; top: 8px; width: 24px; height: 24px; border-radius: 6px; background: #0f1b1ee0; box-shadow: inset 0 0 0 2px var(--soft); }
 .grid.selecting .thumb i { display: block; }
 .clip[aria-pressed="true"] .thumb { box-shadow: 0 0 0 3px var(--sound); }
 .clip[aria-pressed="true"] .thumb i { background: var(--sound); box-shadow: none; }
