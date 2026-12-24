@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Library } from '../app/js/library.js';
+import { Library, thumbnailOf } from '../app/js/library.js';
 
 const FOLDER = 'VALORANT/VALORANT_12-24-2026_19-18-53-113';
 const OLD = `overwolf://media/replays/Gaboto/${FOLDER}/VALORANT+12-24-2026+19-19-28-289.mp4`;
@@ -32,6 +32,23 @@ test('a listed clip is recognised when Overwolf gives its path instead of its ur
   await library.restore();
   assert.equal(library.clips[0].url, 'file:///C:/Videos/Gaboto/VALORANT%2012-24-2026%2019-19-28-289.mp4');
   assert.equal(library.clips[0].path, path);
+});
+
+test('the picture is found however Overwolf writes the video', () => {
+  const picture = OLD.replace('replays', 'thumbnails');
+  assert.equal(thumbnailOf(OLD), picture);
+  assert.equal(thumbnailOf(OLD.replaceAll('+', '%20')), picture);
+  const file = `${FOLDER}/VALORANT 12-24-2026 19-19-28-289.mp4`;
+  assert.equal(thumbnailOf(`C:\\Videos\\Gaboto\\${file.replaceAll('/', '\\')}`), picture);
+  assert.equal(thumbnailOf(encodeURI(`file:///C:/Videos/Gaboto/${file}`)), picture);
+  assert.equal(thumbnailOf('cut.mp4'), undefined);
+});
+
+test('clips put back earlier without a picture get one', async () => {
+  const { library } = setup({ success: true, videos: [] });
+  library.add({ kind: 'clip', url: 'file:///x', path: `C:\\Videos\\Gaboto\\VALORANT\\s\\a b.mp4`, tags: ['Klip lama'], kills: 0 });
+  await library.restore();
+  assert.equal(library.clips[0].thumbnail, 'overwolf://media/thumbnails/Gaboto/VALORANT/s/a+b.mp4');
 });
 
 test('a failed answer leaves the list alone', async () => {

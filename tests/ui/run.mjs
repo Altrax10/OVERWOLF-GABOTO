@@ -247,12 +247,17 @@ assert.equal(await status(), 'Siap menunggu Valorant');
 assert.equal(await game(() => gaboto.lastError), null);
 assert.deepEqual(errors, []);
 // Clips on disk come back when the list was lost.
-await page.addInitScript(() => mock.files.add('overwolf://media/replays/Gaboto/VALORANT/x/VALORANT+12-24-2026+19-19-28-289.mp4'));
+await page.addInitScript(() => mock.files.add('http://app/Gaboto/VALORANT/VALORANT+12-24-2026+19-19-28-289.mp4'));
 await page.evaluate(() => localStorage.clear());
 await page.reload();
 await visit('clips');
 assert.deepEqual(await page.locator('.clip strong').allTextContents(), ['Klip lama']);
 assert.match(await page.textContent('.clip small'), /24 Des/);
+if (process.env.CLIP) {
+  await page.waitForSelector('.thumb img[src^="data:image/jpeg"]');
+  assert.equal(await page.textContent('.thumb em'), '0:12', 'the length is read from the video');
+  await shot('clip-frame');
+}
 await page.click('.clip');
 assert.equal(await page.inputValue('#title'), 'Klip lama');
 

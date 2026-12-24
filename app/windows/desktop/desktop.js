@@ -210,6 +210,66 @@ for (const [key, [name]] of Object.entries(FILTERS)) {
 
 $('#save-now').onclick = () => app.saveClipNow();
 
+/** Pictures taken from the videos themselves, for clips without one from Overwolf: clip id to a promise. */
+const frames = new Map();
+let frameQueue = Promise.resolve();
+
+/** Reads one frame. Gives an image, or the paused video itself where the browser does not allow a copy. */
+async function takeFrame(clip) {
+  const source = el('video', { muted: true, preload: 'auto', src: clip.url });
+  const happens = (event) => new Promise((resolve, reject) => {
+    source.addEventListener(event, resolve, { once: true });
+    source.addEventListener('error', () => reject(new Error('video tidak terbaca')), { once: true });
+    setTimeout(() => reject(new Error('terlalu lama')), 8000);
+  });
+  try {
+    await happens('loadedmetadata');
+    if (!clip.duration && Number.isFinite(source.duration)) app.library.update(clip.id, { duration: source.duration * 1000 });
+    const seeked = happens('seeked');
+    source.currentTime = Math.min(1, source.duration / 2 || 0);
+    await seeked;
+    const canvas = el('canvas', { width: 640, height: 360 });
+    canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+    try {
+      const image = el('img', { alt: '', src: canvas.toDataURL('image/jpeg', 0.75) });
+      letGo(source);
+      return image;
+    } catch { return source; }
+  } catch (error) {
+    letGo(source);
+    app.recorder.noteGame(`gambar klip gagal: ${error.message} ${clip.url}`);
+    return null;
+  }
+}
+
+/** Windows cannot delete a file while a video element holds it. */
+function letGo(source) {
+  source.removeAttribute('src');
+  source.load();
+}
+
+async function releaseFrame(id) {
+  const picture = await frames.get(id);
+  if (picture?.tagName === 'VIDEO') letGo(picture);
+  frames.delete(id);
+}
+
+/** Only clips on screen get a frame, one after the other, so opening a long list stays light. */
+const frameWatcher = new IntersectionObserver((entries) => {
+  for (const { isIntersecting, target } of entries) {
+    if (!isIntersecting) continue;
+    frameWatcher.unobserve(target);
+    const { id } = target.closest('.clip').dataset;
+    const clip = app.library.clips.find((c) => c.id === id);
+    if (!clip) continue;
+    if (!frames.has(id)) frames.set(id, frameQueue = frameQueue.then(() => takeFrame(clip)));
+    frames.get(id).then((picture) => {
+      if (picture) target.append(picture);
+      if (clip.duration && !target.querySelector('em')) target.append(el('em', { textContent: clock(clip.duration) }));
+    });
+  }
+});
+
 const clipTitle = (clip) => clip.title || clip.tags.join(', ');
 
 function renderClips() {
@@ -219,9 +279,12 @@ function renderClips() {
   drawnClips = signature;
 
   const clips = app.library.clips.filter(FILTERS[filter][1]);
+  frameWatcher.disconnect();
   $('#clips').replaceChildren(...clips.map((clip) => {
     const thumb = el('div', { className: 'thumb' }, clip.map ?? 'Valorant', el('i'));
-    if (clip.thumbnail) thumb.append(el('img', { src: clip.thumbnail, alt: '', loading: 'lazy', onerror: (e) => e.target.remove() }));
+    const useFrame = () => { if (clip.kind !== 'image') frameWatcher.observe(thumb); };
+    if (clip.thumbnail) thumb.append(el('img', { src: clip.thumbnail, alt: '', loading: 'lazy', onerror: (e) => { e.target.remove(); useFrame(); } }));
+    else useFrame();
     if (clip.duration) thumb.append(el('em', { textContent: clock(clip.duration) }));
     if (clip.favorite) thumb.append(el('u', { innerHTML: STAR }));
     const button = el('button', { className: 'clip', onclick: (e) => (selected ? pick(clip.id, e.shiftKey) : openPlayer(clip.id)) },
@@ -307,6 +370,7 @@ $('#select-delete').onclick = async () => {
   let reason = '';
   for (const [i, id] of ids.entries()) {
     button.textContent = `Menghapus ${i + 1} dari ${ids.length}...`;
+    await releaseFrame(id);
     const result = await app.library.remove(id);
     if (!result.success) { failed++; reason = result.error; }
   }
@@ -413,6 +477,7 @@ $('#delete').onclick = async () => {
   }
   video.removeAttribute('src');
   video.load(); // Releases the file, or Windows refuses to delete it.
+  await releaseFrame(openClip);
   const result = await app.library.remove(openClip);
   player.close();
   if (result.success) app.changed();

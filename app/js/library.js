@@ -8,6 +8,18 @@ function fileName(location) {
   try { return decodeURIComponent(last); } catch { return last; }
 }
 
+/**
+ * Overwolf's own picture of a clip. It is served under the same folders as the video, whichever way the
+ * video is written: overwolf://media/replays/Gaboto/..., a file url or a Windows path.
+ */
+export function thumbnailOf(location) {
+  const parts = String(location ?? '').split(/[\\/]/);
+  const from = parts.lastIndexOf('Gaboto');
+  if (from < 0 || !/\.mp4$/i.test(location)) return undefined;
+  const clean = (part) => fileName(part).replace(/ /g, '+');
+  return `overwolf://media/thumbnails/${parts.slice(from).map(clean).join('/')}`;
+}
+
 /** Makes a list entry from nothing but the video file. Its name holds the date: "VALORANT 12-24-2026 19-19-28-289.mp4". */
 export function clipFromFile(location, now = Date.now()) {
   const date = fileName(location).match(/(\d\d)-(\d\d)-(\d{4}) (\d\d)-(\d\d)-(\d\d)/);
@@ -17,7 +29,7 @@ export function clipFromFile(location, now = Date.now()) {
     kind: location.includes('/recordings/') ? 'match' : 'clip',
     url: isUrl ? location : encodeURI(`file:///${location.replace(/\\/g, '/')}`),
     path: isUrl ? undefined : location,
-    thumbnail: location.startsWith('overwolf://media/replays/') ? location.replace('media/replays', 'media/thumbnails') : undefined,
+    thumbnail: thumbnailOf(location),
     createdAt: date ? new Date(year, month - 1, day, ...time).getTime() : now,
     tags: ['Klip lama'],
     kills: 0,
@@ -48,6 +60,9 @@ export class Library {
     const result = await new Promise((resolve) => this.overwolf.media.videos.getVideos(resolve));
     const found = result.videos ?? [];
     const known = new Set(this.clips.flatMap((c) => [fileName(c.url), fileName(c.path)]));
+    // Version 1.1.5 to 1.3.0 put clips back without a usable picture.
+    for (const clip of this.clips) if (clip.tags.includes('Klip lama')) clip.thumbnail = thumbnailOf(clip.path ?? clip.url);
+    this.#save();
     const missing = found.filter((location) => /\.mp4$/i.test(location) && !known.has(fileName(location)));
     for (const location of missing) this.add(clipFromFile(location));
     if (missing.length) {
