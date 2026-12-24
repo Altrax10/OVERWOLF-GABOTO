@@ -73,10 +73,21 @@ input[type=range] { appearance: none; height: 16px; background: none; cursor: po
 input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--sound) var(--fill, 0%), var(--line) var(--fill, 0%)); }
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--text); }
 
+/* Over the game: a rounded panel instead of a window. */
+body.overlay { border-radius: 12px; }
+html:has(body.overlay) { background: none; }
+
+.test { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 16px; margin-bottom: 32px; }
+.test h2 { margin: 0; }
+.test p { color: var(--soft); }
+.test button { display: flex; align-items: center; gap: 8px; }
+.test svg { width: 18px; }
+.path { color: var(--soft); overflow-wrap: anywhere; user-select: text; }
+
 /* The mixer: each phase of a match is a stretch of sound you can pull up or down. */
 .mixer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .mixer-head h2 { margin: 0; }
-.mixer { display: grid; grid-template-columns: repeat(7, 1fr); background: var(--panel); border-radius: 12px; margin-bottom: 32px; overflow: hidden; }
+.mixer { display: grid; grid-template-columns: repeat(7, 1fr); background: var(--panel); border-radius: 12px; margin-bottom: 20px; overflow: hidden; }
 .phase { position: relative; padding: 16px 0 14px; text-align: center; transition: background .2s; }
 .phase + .phase { border-left: 1px solid var(--deck); }
 .phase.live { background: var(--raised); }

@@ -118,6 +118,7 @@ static class DuckEngineTests
         var e = new DuckEngine(f, f); long now = 0;
         e.Apply(Pause, 0, 300, now); e.Tick(100); Near(0, f.Calls.Count, "no pause before silence");
         now = 100; Settle(e, ref now); e.Tick(now += 2000);
+        Near(1, e.PausedApps.Count(), "reports the paused app");
         e.Apply(Pause, 1, 0, now); Settle(e, ref now);
         Near(1, f.Calls.SequenceEqual(new[] { "pause spotify", "play spotify" }) ? 1 : 0, "one pause, one play");
 

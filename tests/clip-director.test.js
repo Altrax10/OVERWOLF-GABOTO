@@ -8,6 +8,7 @@ function setup(patch = {}) {
   const clock = new FakeClock();
   const log = [];
   const recorder = {
+    grab: (past, clip) => log.push(['grab', clock.time, past, clip.tags.join('+')]),
     start: (past) => log.push(['start', clock.time, past]),
     stop: (clip) => log.push(['stop', clock.time, clip.tags.join('+'), clip.kills]),
   };
@@ -66,7 +67,7 @@ test('in deathmatch, kills far apart are separate streaks', () => {
 test('the hotkey saves the chosen length at once', () => {
   const { log, director } = setup({ pastSeconds: 15 });
   director.manual();
-  assert.deepEqual(log, [['start', 0, 15000], ['stop', 0, 'Manual', 0]]);
+  assert.deepEqual(log, [['grab', 0, 15000, 'Manual']]);
 });
 
 test('the hotkey during an automatic clip only tags it', () => {

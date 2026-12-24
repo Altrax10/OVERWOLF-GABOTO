@@ -23,7 +23,8 @@
       { process: 'spotify', volume: 0.7, active: true }, { process: 'chrome', volume: 1, active: true },
       { process: 'discord', volume: 1, active: false }, { process: 'valorant-win64-shipping', volume: 1, active: true },
     ] })))),
-    setLevel: (targets, level, fade, cb) => { log('setLevel', level, fade); setTimeout(() => cb('{"success":true,"originals":{"spotify":0.7}}')); },
+    setLevel: (targets, level, fade, cb) => { log('setLevel', level, fade, targets); setTimeout(() => cb('{"success":true,"originals":{"spotify":0.7,"chrome":1}}')); },
+    pausedApps: (cb) => cb('{"success":true,"apps":["spotify"]}'),
     restore: (volumes, cb) => { log('restore', volumes); cb('{"success":true}'); },
   };
 
@@ -34,24 +35,33 @@
       getRunningGameInfo: (cb) => cb(null),
       events: { onInfoUpdates2, onNewEvents, setRequiredFeatures: (_, cb) => cb(ok()), getInfo: (cb) => cb(ok({ res: {} })) },
     },
-    settings: { hotkeys: {
+    settings: { getOverwolfVideosFolder: (cb) => cb(ok({ path: { Value: 'D:\\Videos\\Overwolf' } })), hotkeys: {
       onPressed,
       get: (cb) => cb(ok({ globals: [['save_clip', 'Simpan klip', 'F8'], ['screenshot', 'Ambil screenshot', 'F7'], ['toggle_mute', 'Nyalakan/matikan auto mute', 'Alt+M'],
-        ['snooze', 'Tunda auto mute', 'Alt+N'], ['open_app', 'Buka Auto Mute Music', 'Alt+J']].map(([name, title, binding]) => ({ name, title, binding })) })),
+        ['snooze', 'Tunda auto mute', 'Alt+N'], ['open_app', 'Buka atau tutup Gaboto', 'Alt+J']].map(([name, title, binding]) => ({ name, title, binding })) })),
       assign: (hotkey, cb) => { log('assign', hotkey); cb(ok()); },
     } },
     windows: {
       onStateChanged: event(), getMainWindow: () => window,
-      getCurrentWindow: (cb) => cb(ok({ window: { id: 'w' } })), getOpenWindows: (cb) => cb({ desktop: window }),
+      getCurrentWindow: (cb) => cb(ok({ window: { id: 'w', name: new URLSearchParams(location.search).get('window') ?? 'desktop' } })), getOpenWindows: (cb) => cb({ desktop: window }),
       obtainDeclaredWindow: (name, cb) => { log('window', name); cb(ok({ window: { id: name } })); },
       restore: (_, cb) => cb?.(ok()), close: (id, cb) => { log('close', id); cb?.(ok()); },
+      changeSize: (_, cb) => cb(ok()), changePosition: (_, x, y, cb) => { log('position', x, y); cb(ok()); },
       minimize() {}, bringToFront() {}, dragMove() {},
     },
     media: {
       takeScreenshot: (cb) => cb(ok({ url: 'shot.jpg', path: 'C:\\shot.jpg' })),
       replays: {
         onCaptureError: event(), onCaptureStopped: event(),
-        turnOn: (settings, cb) => { log('turnOn', settings); cb(ok()); }, turnOff: (cb) => { log('turnOff'); cb(ok()); },
+        turnOn: (settings, cb) => {
+          log('turnOn', settings);
+          cb(mock.rejects?.(settings) ? { success: false, error: 'StreamingErrorEvent', reason: 'failed to start game recording' } : ok());
+        }, turnOff: (cb) => { log('turnOff'); cb(ok()); },
+        capture: (past, future, finished, cb) => {
+          log('capture', past, future);
+          cb(ok());
+          window.overwolf.media.replays.stopCapture(null, finished);
+        },
         startCapture: (past, cb) => { log('startCapture', past); cb(ok({ url: 'replay' })); },
         stopCapture: (_, cb) => { const url = `clip-${++clipNumber}.mp4`; mock.files.add(url); cb(ok({ url, path: `C:\\${url}`, duration: 24000 })); },
       },
@@ -61,7 +71,14 @@
         createVideoComposition: (url, segments, cb) => { log('trim', segments); cb(ok({ url: 'cut.mp4', path: 'C:\\cut.mp4' })); },
       },
     },
-    streaming: { onStopStreaming: event(), getStreamEncoders: (cb) => cb(ok({ encoders: [{ name: 'NVIDIA_NVENC_NEW', enabled: true, valid: true }] })) },
+    streaming: {
+      onStopStreaming: event(), onStreamingError: event(),
+      getCapabilities: (cb) => cb(ok({
+        video: [{ name: 'X264', enabled: true }, { name: 'NVIDIA_NVENC_NEW', enabled: true, valid: true }],
+        audio: [{ device_id: 'm1', display_name: 'Mikrofon (HyperX)', can_record: true }], audioProcessCaptureSupported: true,
+      })),
+      getActiveRecordingApps: (cb) => cb(ok({ streaming: [] })),
+    },
     benchmarking: { onFpsInfoReady: event(), requestFpsInfo: (_, cb) => cb(ok()), stopRequesting() {} },
     io: { fileExists: (_, cb) => cb(ok({ found: false })) },
     utils: { openWindowsExplorer: (url, cb) => cb(ok()), placeOnClipboard: (text) => log('copy', text) },

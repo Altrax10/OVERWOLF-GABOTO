@@ -1,6 +1,6 @@
 /** The list of saved clips. Video files stay in Overwolf's own video folder. */
 
-const KEY = 'amm.clips';
+const KEY = 'gaboto.clips';
 
 export class Library {
   constructor(overwolf, storage) {

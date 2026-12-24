@@ -70,6 +70,9 @@ namespace AutoMuteAudio
             }
         }
 
+        /// <summary>Apps that were playing and are paused now because of us.</summary>
+        public IEnumerable<string> PausedApps { get { return apps.Where(a => a.Value.PausedByUs).Select(a => a.Key); } }
+
         /// <param name="targets">Process name to "pause it when it reaches silence".</param>
         /// <param name="level">0 is silent, 1 is the user's own volume.</param>
         public void Apply(IDictionary<string, bool> targets, double level, int fadeMs, long now)

@@ -1,6 +1,6 @@
 /** Talks to the audio plugin, and keeps a safety copy of the user's own volumes. */
 
-const JOURNAL = 'amm.originalVolumes';
+const JOURNAL = 'gaboto.originalVolumes';
 
 export class Audio {
   constructor(overwolf, storage) {
@@ -27,9 +27,10 @@ export class Audio {
 
   setApps(apps) { this.apps = apps; }
 
-  async setLevel(level, fadeMs) {
+  /** @param {'mute'|'pause'} [override] Replaces what each app does at level 0. */
+  async setLevel(level, fadeMs, override = null) {
     const targets = Object.entries(this.apps).filter(([, action]) => action !== 'off')
-      .map(([app, action]) => `${app}:${action}`).join(';');
+      .map(([app, action]) => `${app}:${override ?? action}`).join(';');
     const result = await this.#call('setLevel', targets, level, fadeMs);
     if (!result.success) return result;
     clearTimeout(this.forget);
@@ -42,6 +43,12 @@ export class Audio {
 
   async listApps() {
     const result = await this.#call('listApps');
+    return result.success ? result.apps : [];
+  }
+
+  /** Apps that Windows really paused, not only silenced. */
+  async pausedApps() {
+    const result = await this.#call('pausedApps');
     return result.success ? result.apps : [];
   }
 

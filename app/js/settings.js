@@ -1,6 +1,6 @@
 /** Settings and their defaults. Stored in localStorage, which all app windows share. */
 
-const KEY = 'amm.settings';
+const KEY = 'gaboto.settings';
 
 export const DEFAULTS = {
   mute: {
@@ -21,8 +21,15 @@ export const DEFAULTS = {
   },
   clips: {
     enabled: true,
-    quality: 'light',
+    /** A key of RESOLUTIONS in recorder.js. */
+    resolution: '720',
     fps: 60,
+    /** Megabits per second, or 0 to follow the resolution and FPS. */
+    bitrate: 0,
+    encoder: 'auto',
+    preset: 'fast',
+    /** Also record in the menu, not only during a match. */
+    inMenu: false,
     pastSeconds: 30,
     auto: true,
     /** Kills in one round before a clip is made. */
@@ -32,9 +39,18 @@ export const DEFAULTS = {
     onVictory: false,
     preSeconds: 8,
     postSeconds: 4,
+    /** Record only Valorant's sound, without music and other apps. */
+    gameOnly: true,
+    gameVolume: 100,
     voiceChat: false,
     microphone: false,
+    micDevice: '',
+    micVolume: 100,
+    separateTracks: false,
+    cursor: false,
+    indicator: 'None',
     fullMatch: false,
+    autoDelete: true,
     maxGb: 20,
   },
   app: { toasts: true, sounds: true, closeOnGameStart: true },

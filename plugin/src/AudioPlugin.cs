@@ -58,6 +58,12 @@ namespace AutoMuteAudio
             });
         }
 
+        /// <summary>Apps the plugin has paused: {success, apps:["spotify"]}.</summary>
+        public void pausedApps(Action<object> callback)
+        {
+            Post(callback, () => "\"apps\":[" + string.Join(",", engine.PausedApps.Select(Quote)) + "]");
+        }
+
         /// <param name="volumes">"spotify=0.8;chrome=1"</param>
         public void restore(string volumes, Action<object> callback)
         {

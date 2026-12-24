@@ -11,6 +11,10 @@ import { FEATURES, VALORANT_ID, applyEvent, applyInfo, initialState, mapName, si
 
 const FEATURE_RETRIES = 20;
 const TOAST_MS = 3200;
+const AUDIO_TEST_MS = 20000;
+const OVERLAY_SIZE = { width: 1180, height: 760 };
+/** Changing one of these needs the recorder to start again. */
+const CAPTURE_KEYS = ['resolution', 'fps', 'bitrate', 'encoder', 'preset', 'gameOnly', 'gameVolume', 'voiceChat', 'microphone', 'micDevice', 'micVolume', 'separateTracks', 'cursor', 'indicator'];
 
 class App {
   constructor() {
@@ -23,6 +27,9 @@ class App {
     this.audioReady = null;
     this.eventsReady = null;
     this.fpsTest = null;
+    this.audioTest = null;
+    this.overlayId = null;
+    this.game = null;
 
     this.audio = new Audio(overwolf, localStorage);
     this.audio.setApps(this.settings.mute.apps);
@@ -33,7 +40,7 @@ class App {
       onVideo: (video) => this.#saved(video),
       onError: (message) => { this.director.abort(); this.fail(message); },
       onState: () => this.changed(),
-    });
+    }, { storage: localStorage });
     this.director = new ClipDirector(this.recorder, this.settings.clips);
   }
 
@@ -42,8 +49,9 @@ class App {
     overwolf.games.events.onInfoUpdates2.addListener((e) => this.#info(e.info));
     overwolf.games.events.onNewEvents.addListener((e) => e.events.forEach((event) => this.#event(event)));
     overwolf.settings.hotkeys.onPressed.addListener((e) => this.#hotkey(e.name));
-    overwolf.extensions.onAppLaunchTriggered.addListener((e) => { if (e.origin !== 'gamelaunchevent') this.openDesktop(); });
+    overwolf.extensions.onAppLaunchTriggered.addListener((e) => { if (e.origin !== 'gamelaunchevent') this.openApp(); });
     overwolf.windows.onStateChanged.addListener((e) => {
+      if (e.window_id === this.overlayId && ['closed', 'hidden'].includes(e.window_state_ex)) this.overlayId = null;
       if (e.window_name === 'desktop' && e.window_state_ex === 'closed' && !this.state.running) this.quit();
     });
 
@@ -51,7 +59,7 @@ class App {
     if (!this.audioReady) this.fail('Plugin audio tidak termuat, jadi auto mute tidak jalan. Buka ulang aplikasinya.');
     overwolf.games.getRunningGameInfo((game) => this.#gameChanged(game));
     if (!location.search.includes('source=gamelaunchevent')) this.openDesktop();
-    this.recorder.detectEncoder().then(() => this.changed());
+    this.recorder.detect().then(() => this.changed());
   }
 
   // Shared with the desktop window ------------------------------------------------------
@@ -72,22 +80,84 @@ class App {
     saveSettings(localStorage, this.settings);
     this.director.settings = this.settings.clips;
     if (patch.mute) {
+      this.#endAudioTest();
       this.audio.setApps(this.settings.mute.apps);
       this.mute.setSettings(this.settings.mute);
     }
     if (patch.clips) {
-      const restart = ['quality', 'fps', 'voiceChat', 'microphone'].some((k) => before.clips[k] !== this.settings.clips[k]);
-      if (restart && this.recorder.on) this.recorder.turnOff();
+      if (CAPTURE_KEYS.some((k) => before.clips[k] !== this.settings.clips[k])) this.recorder.restart(this.settings.clips);
       this.#syncRecorder();
-      if (before.clips.maxGb !== this.settings.clips.maxGb) this.library.enforceQuota(this.settings.clips.maxGb).then(() => this.changed());
+      if (patch.clips.maxGb !== undefined || patch.clips.autoDelete) this.#freeSpace().then(() => this.changed());
     }
     this.changed();
+  }
+
+  /** Inside Valorant this shows Gaboto over the game, and hides it again. */
+  openApp() {
+    if (this.state.running) this.toggleOverlay();
+    else this.openDesktop();
+  }
+
+  toggleOverlay() {
+    if (this.overlayId) { overwolf.windows.close(this.overlayId); this.overlayId = null; return; }
+    overwolf.windows.obtainDeclaredWindow('overlay', (r) => {
+      if (!r.success) { this.openDesktop(); return; }
+      const { id } = r.window;
+      this.overlayId = id;
+      const screen = { width: this.game?.logicalWidth || this.game?.width || 1920, height: this.game?.logicalHeight || this.game?.height || 1080 };
+      const width = Math.min(OVERLAY_SIZE.width, screen.width);
+      const height = Math.min(OVERLAY_SIZE.height, screen.height);
+      overwolf.windows.changeSize({ window_id: id, width, height }, () => {
+        overwolf.windows.changePosition(id, Math.round((screen.width - width) / 2), Math.round((screen.height - height) / 2), () => overwolf.windows.restore(id));
+      });
+    });
   }
 
   openDesktop() {
     overwolf.windows.obtainDeclaredWindow('desktop', (r) => {
       if (r.success) overwolf.windows.restore(r.window.id, () => overwolf.windows.bringToFront(r.window.id, true, () => {}));
     });
+  }
+
+  /** Lets the user hear mute, pause and play without waiting for a round. */
+  async testAudio(mode) {
+    clearTimeout(this.audioTestTimer);
+    this.mute.cancelPending();
+    const { fadeOutMs, fadeInMs } = this.settings.mute;
+    const test = { mode, text: 'Sebentar...' };
+    this.audioTest = test;
+    this.changed();
+    const result = mode === 'play' ? await this.audio.setLevel(1, fadeInMs) : await this.audio.setLevel(0, fadeOutMs, mode);
+    const apps = Object.keys(result.originals ?? {});
+    if (!result.success) test.text = `Tes gagal: ${result.error}`;
+    else if (mode === 'play') test.text = 'Musik diputar lagi.';
+    else if (!apps.length) test.text = 'Tidak ada aplikasi musik yang bersuara. Putar Spotify atau YouTube dulu.';
+    else {
+      let paused = [];
+      if (mode === 'pause') {
+        await new Promise((r) => setTimeout(r, fadeOutMs + 900));
+        paused = await this.audio.pausedApps();
+      }
+      const silent = apps.filter((a) => !paused.includes(a));
+      test.text = '';
+      test.paused = paused;
+      test.silent = silent;
+    }
+    if (this.audioTest !== test) return; // Another test or a new round took over.
+    // Never leaves the music off when the user forgets to press play.
+    this.audioTestTimer = setTimeout(() => { this.#endAudioTest(); this.mute.setSettings(this.settings.mute); }, AUDIO_TEST_MS);
+    this.changed();
+  }
+
+  #endAudioTest() {
+    clearTimeout(this.audioTestTimer);
+    this.audioTest = null;
+  }
+
+  saveClipNow() { this.#hotkey('save_clip'); }
+
+  async #freeSpace() {
+    if (this.settings.clips.autoDelete) await this.library.enforceQuota(this.settings.clips.maxGb);
   }
 
   async runFpsTest() {
@@ -125,6 +195,7 @@ class App {
 
   #gameChanged(game) {
     const running = Boolean(game?.isRunning) && Math.floor(game.id / 10) === VALORANT_ID;
+    this.game = running ? game : null;
     if (running === this.state.running) return;
     this.#setState({ ...initialState(), running });
     if (running) {
@@ -133,6 +204,7 @@ class App {
     } else {
       this.eventsReady = null;
       this.waitingToasts = [];
+      if (this.overlayId) this.toggleOverlay();
       // Nothing left to do once the last video is saved, so free the memory.
       setTimeout(async () => { if (!this.state.running && !(await this.#desktopIsOpen())) this.quit(); }, 20000);
     }
@@ -177,6 +249,10 @@ class App {
     if (!catchUp) this.#direct(before, next);
     if (before.inMatch && !next.inMatch) this.recorder.stopMatch();
 
+    if (this.audioTest && situationOf(before) !== this.situation) {
+      this.#endAudioTest();
+      this.mute.setSettings(this.settings.mute);
+    }
     this.mute.setSituation(this.situation);
     this.#syncRecorder();
     if (this.situation !== 'combat') this.#nextToast();
@@ -191,10 +267,10 @@ class App {
     if (next.outcome === 'victory' && before.outcome !== 'victory') this.director.victory();
   }
 
-  /** The buffer only runs from agent select to the end of the match, never in the menu. */
+  /** By default the buffer only runs from agent select to the end of the match. */
   #syncRecorder() {
     if (this.fpsTest && this.fpsTest.step !== 'done') return;
-    const wanted = this.settings.clips.enabled && !['menu', null].includes(this.situation);
+    const wanted = this.settings.clips.enabled && this.situation !== null && (this.situation !== 'menu' || this.settings.clips.inMenu);
     if (wanted) this.recorder.turnOn(this.settings.clips);
     else if (this.recorder.wantOn) { this.director.flush(); this.recorder.turnOff(); }
   }
@@ -205,7 +281,12 @@ class App {
 
   #hotkey(name) {
     if (name === 'save_clip') {
-      if (!this.recorder.on) { this.notify('Klip belum bisa disimpan', 'Perekam menyala saat match dimulai.'); return; }
+      if (!this.recorder.on) {
+        this.fail(!this.settings.clips.enabled ? 'Perekam sedang dimatikan. Nyalakan dulu di halaman Perekam.'
+          : !this.recorder.wantOn ? 'Perekam baru menyala di Range atau saat match dimulai.'
+            : 'Perekam belum siap. Coba lagi beberapa detik lagi.');
+        return;
+      }
       this.director.manual();
     } else if (name === 'screenshot') {
       overwolf.media.takeScreenshot((r) => {
@@ -220,7 +301,7 @@ class App {
       const minutes = this.mute.snoozed ? 0 : this.settings.mute.snoozeMinutes;
       this.mute.snooze(minutes);
       this.notify(minutes ? `Auto mute ditunda ${minutes} menit` : 'Auto mute jalan lagi', '');
-    } else if (name === 'open_app') this.openDesktop();
+    } else if (name === 'open_app') this.openApp();
   }
 
   async #saved(item) {
@@ -229,7 +310,7 @@ class App {
     this.notify(clip.kind === 'image' ? 'Screenshot tersimpan' : `Klip tersimpan: ${clip.tags.join(', ')}`, clip.map ?? '', clip.thumbnail);
     this.changed();
     if (clip.kind !== 'image') {
-      await this.library.enforceQuota(this.settings.clips.maxGb);
+      await this.#freeSpace();
       this.changed();
     }
   }
@@ -272,5 +353,5 @@ class App {
   }
 }
 
-window.amm = new App();
-window.amm.start();
+window.gaboto = new App();
+window.gaboto.start();

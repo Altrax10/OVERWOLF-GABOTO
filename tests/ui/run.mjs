@@ -32,6 +32,8 @@ await page.route('http://app/**', async (route) => {
 });
 await page.addInitScript({ path: new URL('mock-overwolf.js', import.meta.url).pathname });
 await page.goto('http://app/windows/desktop/desktop.html');
+// This PC refuses app-only sound, as some do: the recorder must find settings that work.
+await page.evaluate(() => { mock.rejects = (s) => Boolean(s.settings.audio.game.filtered_capture); });
 
 const shot = (name) => (shots ? page.screenshot({ path: join(shots, `${name}.png`) }) : null);
 const game = (fn, arg) => page.evaluate(fn, arg);
@@ -49,8 +51,10 @@ await visit('music');
 
 // A round: silent in combat, back after death, silent again next round.
 await game(() => { mock.game(true); mock.info({ game_info: { scene: 'CharacterSelectPersistentLevel' } }); });
-await wait(50);
-assert.equal(await game(() => mock.calls.some((c) => c[0] === 'turnOn')), true, 'buffer starts at agent select');
+await wait(1700);
+assert.equal(await game(() => mock.calls.filter((c) => c[0] === 'turnOn').length), 2, 'tries again with simpler settings');
+assert.equal(await game(() => gaboto.recorder.on), true);
+assert.equal(await game(() => gaboto.lastError), null, 'a solved failure is not shown as an error');
 await game(() => { mock.info({ me: { agent: 'Wushu_PC_C' }, game_info: { scene: 'Ascent' } }); mock.info({ match_info: { round_phase: 'shopping' } }); mock.info({ match_info: { round_phase: 'combat' } }); });
 assert.equal(await status(), 'Musik diam');
 assert.equal((await levels()).at(-1), 0);
@@ -58,10 +62,10 @@ await wait(400);
 await shot('music-combat');
 
 // An ace becomes one clip.
-await page.evaluate(() => amm.updateSettings({ clips: { postSeconds: 0.2 } }));
+await page.evaluate(() => gaboto.updateSettings({ clips: { postSeconds: 0.2 } }));
 await game(() => { for (let i = 1; i <= 5; i++) { mock.event('kill', i); mock.info({ kill: { kills: i } }); } });
 await wait(500);
-const clips = () => game(() => amm.library.clips.map((c) => ({ tags: c.tags, kills: c.kills, map: c.map, agent: c.agent, title: c.title })));
+const clips = () => game(() => gaboto.library.clips.map((c) => ({ tags: c.tags, kills: c.kills, map: c.map, agent: c.agent, title: c.title })));
 assert.deepEqual(await clips(), [{ tags: ['Ace'], kills: 5, map: 'Ascent', agent: 'Jett', title: '' }]);
 assert.equal(await game(() => mock.calls.some((c) => c[0] === 'window' && c[1] === 'toast')), false, 'no toast during the fight');
 
@@ -83,23 +87,47 @@ assert.equal(await status(), 'Auto mute ditunda');
 await game(() => mock.press('snooze'));
 assert.equal((await levels()).at(-1), 0);
 
+// Test buttons.
+await game(() => mock.info({ match_info: { round_phase: 'shopping' } }));
+await page.click('#tests >> text=Diamkan');
+await wait(100);
+assert.equal((await levels()).at(-1), 0);
+assert.equal(await page.textContent('#test-result'), 'Didiamkan: Spotify, Google Chrome.');
+await page.click('#tests >> text=Jeda');
+await wait(1500);
+assert.equal(await page.textContent('#test-result'), 'Dijeda: Spotify. Hanya didiamkan: Google Chrome.');
+assert.match(await game(() => mock.calls.filter((c) => c[0] === 'setLevel').at(-1)[3]), /spotify:pause/);
+await shot('music-test');
+await page.click('#tests >> text=Putar');
+await wait(100);
+assert.equal((await levels()).at(-1), 1);
+await page.click('#tests >> text=Diamkan');
+await game(() => mock.info({ match_info: { round_phase: 'combat' } }));
+assert.equal(await game(() => gaboto.audioTest), null, 'a new phase ends the test');
+
+// The overlay opens over the game and closes with the same hotkey.
+await game(() => mock.press('open_app'));
+assert.equal(await game(() => mock.calls.filter((c) => c[0] === 'window').at(-1)[1]), 'overlay');
+await game(() => mock.press('open_app'));
+assert.deepEqual(await game(() => mock.calls.filter((c) => c[0] === 'close').at(-1)), ['close', 'overlay']);
+
 // Controls the user touches.
 await page.click('text=Santai');
 assert.equal((await levels()).at(-1), 0.15);
 assert.equal(await page.getAttribute('#presets button:nth-child(3)', 'aria-pressed'), 'true');
 await page.locator('.phase input').nth(3).focus();
 await page.keyboard.press('ArrowUp');
-assert.equal(await game(() => amm.settings.mute.levels.combat), 0.2);
+assert.equal(await game(() => gaboto.settings.mute.levels.combat), 0.2);
 await page.selectOption('#apps li:has-text("Google Chrome") select', 'pause');
-assert.equal(await game(() => amm.settings.mute.apps.chrome), 'pause');
-await page.click('text=Seimbang >> nth=0');
+assert.equal(await game(() => gaboto.settings.mute.apps.chrome), 'pause');
+await page.click('#presets >> text=Seimbang');
 
 // Library and player.
 await game(() => {
   const thumb = (a, b) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><path fill="url(#g)" d="M0 0h16v9H0z"/></svg>`)}`;
-  amm.library.update(amm.library.clips[1].id, { favorite: true, thumbnail: thumb('#274b52', '#c4684c') });
-  amm.library.update(amm.library.clips[0].id, { thumbnail: thumb('#41345a', '#4e8a8a') });
-  amm.changed();
+  gaboto.library.update(gaboto.library.clips[1].id, { favorite: true, thumbnail: thumb('#274b52', '#c4684c') });
+  gaboto.library.update(gaboto.library.clips[0].id, { thumbnail: thumb('#41345a', '#4e8a8a') });
+  gaboto.changed();
 });
 await visit('clips');
 assert.equal(await page.locator('.clip').count(), 2);
@@ -126,10 +154,17 @@ await wait(50);
 assert.equal((await clips()).length, before - 1);
 
 await visit('recorder');
-await page.click('[data-choice="clips.quality"] >> text=Seimbang');
-await wait(50);
+assert.match(await page.textContent('#rec-detail'), /menolak setelan pilihanmu/);
+await game(() => { mock.rejects = null; });
+await page.selectOption('[data-set="clips.resolution"]', '1080');
+await page.click('[data-choice="clips.fps"] >> text=120');
+await page.click('text=Ikutkan mikrofon');
+await wait(100);
+assert.ok(await page.isVisible('#mic'));
 const video = await game(() => mock.calls.filter((c) => c[0] === 'turnOn').at(-1)[1].settings.video);
-assert.equal(video.height, 1080, 'recorder restarts with the new quality');
+assert.deepEqual([video.height, video.fps, video.max_kbps], [1080, 120, 23000], 'recorder restarts with the new quality');
+await page.click('#report');
+assert.match(await game(() => mock.calls.find((c) => c[0] === 'copy')[1]), /failed to start game recording/);
 await shot('recorder');
 await visit('settings');
 await page.click('#hotkeys .key >> nth=0');
@@ -151,10 +186,15 @@ await game(() => mock.info({ game_info: { scene: 'MainMenu' } }));
 await wait(1200);
 assert.equal(await game(() => mock.calls.filter((c) => c[0].startsWith('turn')).at(-1)[0]), 'turnOff');
 assert.equal((await levels()).at(-1), 1);
+await page.goto('http://app/windows/desktop/desktop.html?window=overlay');
+await game(() => mock.game(true));
+assert.equal(await page.isVisible('#minimize'), false);
+await page.keyboard.press('Escape');
+assert.deepEqual(await game(() => mock.calls.filter((c) => c[0] === 'close').at(-1)), ['close', 'w']);
 await game(() => mock.game(false));
 assert.deepEqual(errors, []);
 assert.equal(await status(), 'Siap menunggu Valorant');
-assert.equal(await game(() => amm.lastError), null);
+assert.equal(await game(() => gaboto.lastError), null);
 assert.deepEqual(errors, []);
 await browser.close();
 console.log('UI checks passed');

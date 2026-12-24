@@ -1,7 +1,7 @@
-import { QUALITY } from '../../js/recorder.js';
+import { RESOLUTIONS, STEPS, bitrateMbps } from '../../js/recorder.js';
 import { PRESETS } from '../../js/settings.js';
 
-const app = overwolf.windows.getMainWindow().amm;
+const app = overwolf.windows.getMainWindow().gaboto;
 const $ = (selector) => document.querySelector(selector);
 
 function el(tag, props = {}, ...children) {
@@ -18,6 +18,8 @@ const UNITS = {
   s: (v) => `${v} detik`,
   min: (v) => `${v} menit`,
   gb: (v) => `${v} GB`,
+  percent: (v) => `${v}%`,
+  mbps: (v) => (v === 0 ? `otomatis (${bitrateMbps({ ...app.settings.clips, bitrate: 0 })} Mbps)` : `${v} Mbps`),
 };
 const clock = (ms) => {
   const s = Math.max(0, Math.round((ms ?? 0) / 1000));
@@ -39,6 +41,7 @@ function paintRange(input) {
 
 for (const input of document.querySelectorAll('[data-set]')) {
   if (input.type === 'checkbox') input.addEventListener('change', () => write(input.dataset.set, input.checked));
+  else if (input.tagName === 'SELECT') input.addEventListener('change', () => write(input.dataset.set, input.value));
   else {
     input.addEventListener('input', () => paintRange(input));
     input.addEventListener('change', () => write(input.dataset.set, Number(input.value)));
@@ -55,11 +58,13 @@ for (const group of document.querySelectorAll('[data-choice]')) {
 function renderControls() {
   for (const input of document.querySelectorAll('[data-set]')) {
     if (input.type === 'checkbox') input.checked = read(input.dataset.set);
+    else if (input.tagName === 'SELECT') input.value = read(input.dataset.set);
     else if (document.activeElement !== input || !input.matches(':active')) { input.value = read(input.dataset.set); paintRange(input); }
   }
   for (const group of document.querySelectorAll('[data-choice]')) {
     for (const button of group.children) button.setAttribute('aria-pressed', button.value === String(read(group.dataset.choice)));
   }
+  for (const row of document.querySelectorAll('[data-needs]')) row.hidden = !read(row.dataset.needs);
 }
 
 // Music ----------------------------------------------------------------------------------
@@ -158,6 +163,23 @@ function renderApps() {
   }));
 }
 
+const names = (list) => list.map((a) => APP_NAMES[a] ?? a).join(', ');
+
+for (const button of $('#tests').children) button.onclick = () => app.testAudio(button.value);
+
+function renderTest() {
+  const test = app.audioTest;
+  for (const button of $('#tests').children) button.setAttribute('aria-pressed', test?.mode === button.value && test.mode !== 'play');
+  const parts = [];
+  if (!test) parts.push('Dengarkan hasilnya tanpa masuk match. Musik kembali sendiri setelah 20 detik.');
+  else if (test.text) parts.push(test.text);
+  else {
+    if (test.paused.length) parts.push(`Dijeda: ${names(test.paused)}.`);
+    if (test.silent.length) parts.push(test.mode === 'pause' ? `Hanya didiamkan: ${names(test.silent)}.` : `Didiamkan: ${names(test.silent)}.`);
+  }
+  $('#test-result').textContent = parts.join(' ');
+}
+
 // Clips ----------------------------------------------------------------------------------
 
 const FILTERS = {
@@ -175,6 +197,8 @@ let drawnClips = null;
 for (const [key, [name]] of Object.entries(FILTERS)) {
   $('#filters').append(el('button', { textContent: name, value: key, onclick: () => { filter = key; renderClips(); } }));
 }
+
+$('#save-now').onclick = () => app.saveClipNow();
 
 const clipTitle = (clip) => clip.title || clip.tags.join(', ');
 
@@ -300,17 +324,56 @@ player.addEventListener('close', () => { video.pause(); video.removeAttribute('s
 
 // Recorder -------------------------------------------------------------------------------
 
+for (const [value, { name }] of Object.entries(RESOLUTIONS).sort(([, x], [, y]) => (x.height ?? 9999) - (y.height ?? 9999))) {
+  $('[data-set="clips.resolution"]').append(el('option', { value, textContent: name }));
+}
+
+let drawnPc = null;
+
+/** The lists of encoders and microphones, once Overwolf has told what this PC has. */
+function renderPc(pc) {
+  if (pc === drawnPc) return;
+  drawnPc = pc;
+  $('#encoder').replaceChildren(el('option', { value: 'auto', textContent: `Otomatis (${pc.encoders[0].label})` }),
+    ...pc.encoders.map((e) => el('option', { value: e.name, textContent: e.label })));
+  $('#mic').replaceChildren(el('option', { value: '', textContent: 'Bawaan Windows' }), ...pc.mics.map((m) => el('option', { value: m.id, textContent: m.name })));
+}
+
 function renderRecorder() {
-  const { recorder, settings } = app;
-  $('#rec-status').textContent = !settings.clips.enabled ? 'Perekam mati' : recorder.on ? 'Merekam ke memori' : 'Perekam siap';
-  const { encoder } = recorder;
-  const perMinute = decimal(QUALITY[settings.clips.quality].kbps * 60 / 8 / 1000, 0);
-  const chip = !encoder ? '' : encoder.software
-    ? ' Kartu grafismu tidak punya perekam bawaan, jadi prosesor yang bekerja. Pakai Ringan 30 fps.'
-    : ` Perekaman dikerjakan ${encoder.label} di kartu grafis.`;
-  $('#rec-detail').textContent = `Menyala dari pilih agent sampai match selesai. Sekitar ${perMinute} MB per menit klip.${chip}`;
+  const { recorder, settings: { clips } } = app;
+  const starting = recorder.wantOn && !recorder.on && Date.now() >= recorder.retryAt;
+  $('#rec-status').textContent = !clips.enabled ? 'Perekam mati' : recorder.on ? 'Perekam menyala' : starting ? 'Menyalakan perekam' : 'Perekam siap';
+  const text = [`Sekitar ${decimal(bitrateMbps(clips) * 60 / 8, 0)} MB per menit klip.`];
+  if (!clips.inMenu) text.push('Menyala di Range dan dari pilih agent sampai match selesai.');
+  if (recorder.wantOn && recorder.step > 0) text.push(`PC ini menolak setelan pilihanmu, jadi yang dipakai: ${STEPS[recorder.step].name}. Musik bisa ikut terekam.`);
+  if (recorder.pc) {
+    renderPc(recorder.pc);
+    if (recorder.pc.encoders[0].software) text.push('Kartu grafismu tidak punya perekam bawaan, jadi prosesor yang bekerja. Pakai 720p 30 FPS.');
+    if (clips.gameOnly && !recorder.pc.filteredAudio) text.push('Windows ini belum bisa merekam suara Valorant saja, jadi musik ikut terekam.');
+  }
+  $('#rec-detail').textContent = text.join(' ');
   renderFps();
 }
+
+async function copyReport(button) {
+  overwolf.utils.placeOnClipboard(await app.recorder.report());
+  const label = button.textContent;
+  button.textContent = 'Tersalin';
+  setTimeout(() => { button.textContent = label; }, 1500);
+}
+$('#report').onclick = (e) => copyReport(e.target);
+$('#error-report').onclick = (e) => copyReport(e.target);
+
+function renderFolder() {
+  overwolf.settings.getOverwolfVideosFolder((r) => { $('#video-folder').textContent = r.success ? r.path.Value : 'Folder video Overwolf'; });
+}
+$('#change-folder').onclick = () => overwolf.utils.openFolderPicker($('#video-folder').textContent, (picked) => {
+  if (!picked.success || !picked.path) return;
+  overwolf.settings.setOverwolfVideosFolder(picked.path, (r) => {
+    if (!r.success) app.fail(`Folder tidak bisa diganti: ${r.error}`);
+    renderFolder();
+  });
+});
 
 const FPS_STEPS = {
   ready: 'Kembali ke Range sekarang. Tes mulai dalam 10 detik.',
@@ -360,6 +423,7 @@ addEventListener('keydown', (e) => {
   e.preventDefault();
   const name = listening;
   listening = null;
+  e.stopImmediatePropagation();
   if (e.key === 'Escape') { renderHotkeys(); return; }
   overwolf.settings.hotkeys.assign({ name, modifiers: { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey }, virtualKey: e.keyCode }, (result) => {
     if (!result.success) app.fail(`Tombol tidak bisa dipakai: ${result.error}`);
@@ -377,6 +441,7 @@ for (const button of document.querySelectorAll('nav button')) {
     $('main').scrollTop = 0;
     if (button.dataset.page === 'settings') renderHotkeys();
     if (button.dataset.page === 'music') refreshApps();
+    if (button.dataset.page === 'recorder') renderFolder();
   };
 }
 
@@ -385,12 +450,19 @@ function render() {
   $('#error p').textContent = app.lastError?.message ?? '';
   renderControls();
   renderMusic();
+  renderTest();
   renderClips();
   renderRecorder();
 }
 
 $('#dismiss').onclick = () => app.dismissError();
 overwolf.windows.getCurrentWindow(({ window: self }) => {
+  // The same page is also the overlay inside Valorant.
+  if (self.name === 'overlay') {
+    document.body.classList.add('overlay');
+    $('#minimize').hidden = true;
+    addEventListener('keydown', (e) => { if (e.key === 'Escape' && !listening && !player.open) overwolf.windows.close(self.id); });
+  }
   $('#titlebar').onmousedown = (e) => { if (!e.target.closest('button')) overwolf.windows.dragMove(self.id); };
   $('#minimize').onclick = () => overwolf.windows.minimize(self.id);
   $('#close').onclick = () => overwolf.windows.close(self.id);

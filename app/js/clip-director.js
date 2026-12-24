@@ -18,7 +18,8 @@ export function killLabel(count) {
 
 export class ClipDirector {
   /**
-   * @param {{start: (pastMs: number) => void, stop: (clip: {tags: string[], kills: number}) => void}} recorder
+   * @param {{start: (pastMs: number) => void, stop: (clip: {tags: string[], kills: number}) => void,
+   *   grab: (pastMs: number, clip: {tags: string[], kills: number}) => void}} recorder
    */
   constructor(recorder, settings, env = {}) {
     this.recorder = recorder;
@@ -52,8 +53,7 @@ export class ClipDirector {
   /** The hotkey: keep the last N seconds. During an automatic clip it only adds the tag. */
   manual() {
     if (this.clip) { this.clip.tags.add('Manual'); return; }
-    this.#open(this.settings.pastSeconds * 1000, 'Manual', 0);
-    this.#close();
+    this.recorder.grab(this.settings.pastSeconds * 1000, { tags: ['Manual'], kills: 0 });
   }
 
   /** Ends an open clip now, for example when the match is over. */

@@ -41,6 +41,12 @@ export class MuteEngine {
     this.onChange();
   }
 
+  /** Stops a waiting change, so a test of the sound is not interrupted by it. */
+  cancelPending() {
+    this.clearTimer(this.pending);
+    this.pending = null;
+  }
+
   snooze(minutes) {
     this.clearTimer(this.snoozeTimer);
     this.snoozedUntil = minutes > 0 ? this.now() + minutes * 60000 : 0;
