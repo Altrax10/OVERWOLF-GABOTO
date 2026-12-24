@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyEvent, applyInfo, initialState, situationOf } from '../app/js/valorant.js';
+import { applyEvent, applyInfo, initialState, musicSituationOf, situationOf } from '../app/js/valorant.js';
 
 const info = (state, ...updates) => updates.reduce(applyInfo, state);
 const live = () => ({ ...initialState(), running: true });
@@ -51,4 +51,27 @@ test('in deathmatch a kill means you are alive again', () => {
   assert.equal(situationOf(s), 'dead');
   s = applyEvent(s, { name: 'kill', data: 1 });
   assert.equal(situationOf(s), 'combat');
+});
+
+const dieAndReturn = (s) => info(applyEvent(s, { name: 'death', data: 1 }), { me: { health: '0' } }, { me: { health: '100' } });
+
+test('music stays level through deaths in every respawn mode', () => {
+  for (const mode of ['deathmatch', 'Team deathmatch', 'team_deathmatch', 'escalation', 'hurm']) {
+    const s = info(live(), { game_info: { scene: 'Ascent' }, match_info: { game_mode: JSON.stringify({ mode }), round_phase: 'combat' } });
+    const dead = applyEvent(s, { name: 'death', data: 1 });
+    assert.equal(situationOf(dead), 'dead');
+    assert.equal(musicSituationOf(dead), 'combat', mode);
+  }
+  const bomb = info(live(), { game_info: { scene: 'Ascent' }, match_info: { game_mode: '{"mode":"bomb"}', round_phase: 'combat' } });
+  assert.equal(musicSituationOf(applyEvent(bomb, { name: 'death', data: 1 })), 'dead');
+});
+
+test('a respawn mode without a known name is recognised by coming back twice', () => {
+  let s = info(live(), { game_info: { scene: 'Ascent' }, match_info: { round_phase: 'combat' } });
+  s = dieAndReturn(s);
+  assert.equal(s.respawns, false, 'once can be a revive');
+  s = dieAndReturn(s);
+  assert.equal(musicSituationOf(applyEvent(s, { name: 'death', data: 3 })), 'combat');
+  s = info(s, { game_info: { scene: 'MainMenu' } });
+  assert.equal(s.respawns, false, 'the next match starts afresh');
 });

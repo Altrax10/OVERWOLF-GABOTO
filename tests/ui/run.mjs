@@ -83,7 +83,7 @@ assert.equal(await game(() => mock.calls.some((c) => c[0] === 'window' && c[1] =
 await page.click('#repair');
 await wait(3200);
 assert.match(await game(() => mock.calls.filter((c) => c[0] === 'restore').at(-1)[1]), /spotify=1/);
-assert.match(await game(() => gaboto.report()), /Musik: situasi dead, tingkat 1.*\nMixer Windows: .*spotify/i);
+assert.match(await game(() => gaboto.report()), /Musik: situasi dead, .*tingkat 1.*\nMixer Windows: .*spotify/i);
 
 // Hotkeys.
 await game(() => mock.press('save_clip'));
@@ -96,6 +96,14 @@ assert.equal((await levels()).at(-1), 1);
 assert.equal(await status(), 'Auto mute ditunda');
 await game(() => mock.press('snooze'));
 assert.equal((await levels()).at(-1), 0);
+
+// Deathmatch: dying does not touch the music.
+const sentBefore = (await levels()).length;
+await game(() => mock.info({ match_info: { game_mode: '{"mode":"deathmatch"}' } }));
+await game(() => mock.event('death', '2'));
+await wait(1200);
+assert.equal((await levels()).length, sentBefore, 'the volume stays put');
+await game(() => { mock.info({ me: { health: '100' } }); mock.info({ match_info: { game_mode: '{"mode":"bomb"}' } }); });
 
 // Test buttons.
 await game(() => mock.info({ match_info: { round_phase: 'shopping' } }));

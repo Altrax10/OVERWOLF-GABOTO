@@ -16,6 +16,9 @@ const AGENTS = {
 };
 /** Modes where players respawn, so there are no rounds to count kills in. */
 const RESPAWN_MODES = ['deathmatch', 'hurm', 'team_deathmatch', 'escalation', 'gungame'];
+const isRespawnMode = (mode) => RESPAWN_MODES.includes(String(mode).toLowerCase().replace(/ /g, '_'));
+/** One revive in a round can be Sage or Clove. This many means a respawn mode whose name we missed. */
+const REVIVES_OF_A_RESPAWN_MODE = 2;
 
 export const mapName = (scene) => MAPS[scene] ?? scene ?? null;
 export function agentName(raw) {
@@ -25,7 +28,7 @@ export function agentName(raw) {
 
 export const initialState = () => ({
   running: false, scene: null, phase: null, inMatch: false, alive: true, health: null,
-  agent: null, mode: null, respawns: false, outcome: null, round: null, score: null, kills: 0,
+  agent: null, mode: null, respawns: false, revives: 0, outcome: null, round: null, score: null, kills: 0,
 });
 
 /** Some values arrive as JSON text inside the update. */
@@ -48,19 +51,20 @@ export function applyInfo(state, info) {
     next.scene = game.scene;
     if (game.scene === 'MainMenu' || game.scene === 'CharacterSelectPersistentLevel') {
       Object.assign(next, { phase: null, alive: true, inMatch: false, kills: 0, round: null, score: null, outcome: null });
+      Object.assign(next, { revives: 0, respawns: isRespawnMode(next.mode) });
     }
   }
   if (me.agent !== undefined) next.agent = agentName(me.agent);
   if (match.game_mode !== undefined) {
     next.mode = parse(match.game_mode)?.mode ?? null;
-    next.respawns = RESPAWN_MODES.includes(String(next.mode).toLowerCase());
+    next.respawns = isRespawnMode(next.mode);
   }
   if (match.round_number !== undefined) next.round = toCount(match.round_number);
   if (match.score !== undefined) next.score = parse(match.score);
   if (match.match_outcome !== undefined) next.outcome = match.match_outcome;
   if (match.round_phase !== undefined && match.round_phase !== state.phase) {
     next.phase = match.round_phase;
-    if (next.phase === 'shopping') next.alive = true;
+    if (next.phase === 'shopping') Object.assign(next, { alive: true, revives: 0, respawns: isRespawnMode(next.mode) });
     if (next.phase === 'shopping' || next.phase === 'combat') next.inMatch = true;
     if (next.phase === 'game_end') next.inMatch = false;
   }
@@ -69,6 +73,10 @@ export function applyInfo(state, info) {
     next.health = toCount(me.health);
     // Covers a Sage revive and respawn modes as well as death.
     if (next.health !== null) next.alive = next.health > 0;
+    if (!state.alive && next.alive && next.phase === 'combat' && state.phase === 'combat') {
+      next.revives++;
+      if (next.revives >= REVIVES_OF_A_RESPAWN_MODE) next.respawns = true;
+    }
   }
   return next;
 }
@@ -90,7 +98,7 @@ export function applyEvent(state, event) {
   }
 }
 
-/** The one situation that decides the music volume, or null while Valorant is closed. */
+/** Where the player is in the game, or null while Valorant is closed. */
 export function situationOf(state) {
   if (!state.running) return null;
   if (state.phase === 'game_end') return 'matchEnd';
@@ -101,4 +109,10 @@ export function situationOf(state) {
   if (state.phase === 'end') return 'roundEnd';
   if (state.phase === 'combat') return state.alive ? 'combat' : 'dead';
   return state.scene === null ? 'menu' : 'agent'; // No data yet, or the map is loading.
+}
+
+/** The situation that decides the music volume. A death that lasts a few seconds does not change it. */
+export function musicSituationOf(state) {
+  const situation = situationOf(state);
+  return situation === 'dead' && state.respawns ? 'combat' : situation;
 }

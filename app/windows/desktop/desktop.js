@@ -113,7 +113,7 @@ $('#repair').onclick = async (e) => {
 $('#snooze').onclick = () => app.mute.snooze(app.mute.snoozed ? 0 : app.settings.mute.snoozeMinutes);
 
 function renderMusic() {
-  const { mute, state, situation, settings } = app;
+  const { mute, state, musicSituation: situation, settings } = app;
   const where = PHASES[situation] ?? 'Range';
   $('#game').classList.toggle('live', state.running);
   $('#game').textContent = !state.running ? 'Valorant belum dibuka' : app.eventsReady ? `Valorant: ${where}` : 'Valorant: menunggu data game';

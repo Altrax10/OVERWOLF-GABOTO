@@ -7,7 +7,7 @@ import { Library } from '../../js/library.js';
 import { MuteEngine } from '../../js/mute-engine.js';
 import { Recorder, gameSize } from '../../js/recorder.js';
 import { loadSettings, merge, saveSettings } from '../../js/settings.js';
-import { FEATURES, VALORANT_ID, applyEvent, applyInfo, initialState, mapName, situationOf } from '../../js/valorant.js';
+import { FEATURES, VALORANT_ID, applyEvent, applyInfo, initialState, mapName, musicSituationOf, situationOf } from '../../js/valorant.js';
 
 const FEATURE_RETRIES = 20;
 const TOAST_MS = 3200;
@@ -101,6 +101,7 @@ class App {
   get gameSize() { return gameSize(this.game); }
 
   get situation() { return situationOf(this.state); }
+  get musicSituation() { return musicSituationOf(this.state); }
 
   updateSettings(patch) {
     const before = this.settings;
@@ -198,7 +199,7 @@ class App {
     const apps = (await this.audio.listApps()).map((a) => `${a.process} ${Math.round(a.volume * 100)}%${a.active ? ' bersuara' : ''}`);
     return [
       await this.recorder.report(),
-      `Musik: situasi ${this.situation}, tingkat ${this.mute.level}, auto mute ${this.settings.mute.enabled ? 'menyala' : 'mati'}`,
+      `Musik: situasi ${this.musicSituation}, mode ${this.state.mode}, respawn ${this.state.respawns}, tingkat ${this.mute.level}, auto mute ${this.settings.mute.enabled ? 'menyala' : 'mati'}`,
       `Mixer Windows: ${apps.join(', ') || 'kosong'}`,
     ].join('\n');
   }
@@ -304,11 +305,11 @@ class App {
     if (!catchUp) this.#direct(before, next);
     if (before.inMatch && !next.inMatch) this.recorder.stopMatch();
 
-    if (this.audioTest && situationOf(before) !== this.situation) {
+    if (this.audioTest && musicSituationOf(before) !== this.musicSituation) {
       this.#endAudioTest();
       this.mute.setSettings(this.settings.mute);
     }
-    this.mute.setSituation(this.situation);
+    this.mute.setSituation(this.musicSituation);
     this.#syncRecorder();
     if (this.situation !== 'combat') this.#nextToast();
     this.changed();
