@@ -154,7 +154,7 @@ const NEVER_SHOWN = /^(valorant|overwolf|ow-obs|riotclient)/;
 let mixerApps = [];
 
 async function refreshApps() {
-  if ($('[data-view=music]').hidden) return;
+  if ($('[data-view=music]').hidden || player.open) return;
   mixerApps = await app.audio.listApps();
   renderApps();
 }
@@ -219,8 +219,11 @@ $('#save-now').onclick = () => app.saveClipNow();
 /** Pictures taken from the videos themselves, for clips without one from Overwolf: clip id to a promise. */
 const frames = new Map();
 let frameQueue = Promise.resolve();
+/** Taking frames waits for this, so that the clip being watched has the video chip to itself. */
+let playerClosed = Promise.resolve();
+let notifyClosed = null;
 
-/** Reads one frame. Gives an image, or the paused video itself where the browser does not allow a copy. */
+/** Reads one frame as a small still. The video is let go at once: every open one keeps a decoder busy. */
 async function takeFrame(clip) {
   const source = el('video', { muted: true, preload: 'auto', src: clip.url });
   const happens = (event) => new Promise((resolve, reject) => {
@@ -236,16 +239,11 @@ async function takeFrame(clip) {
     await seeked;
     const canvas = el('canvas', { width: 640, height: 360 });
     canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
-    try {
-      const image = el('img', { alt: '', src: canvas.toDataURL('image/jpeg', 0.75) });
-      letGo(source);
-      return image;
-    } catch { return source; }
+    return canvas;
   } catch (error) {
-    letGo(source);
     app.recorder.noteGame(`gambar klip gagal: ${error.message} ${clip.url}`);
     return null;
-  }
+  } finally { letGo(source); }
 }
 
 /** Windows cannot delete a file while a video element holds it. */
@@ -254,9 +252,9 @@ function letGo(source) {
   source.load();
 }
 
-async function releaseFrame(id) {
-  const picture = await frames.get(id);
-  if (picture?.tagName === 'VIDEO') letGo(picture);
+/** A frame still being read holds the file, and Windows cannot delete it then. */
+async function forgetFrame(id) {
+  await frames.get(id);
   frames.delete(id);
 }
 
@@ -268,9 +266,10 @@ const frameWatcher = new IntersectionObserver((entries) => {
     const { id } = target.closest('.clip').dataset;
     const clip = app.library.clips.find((c) => c.id === id);
     if (!clip) continue;
-    if (!frames.has(id)) frames.set(id, frameQueue = frameQueue.then(() => takeFrame(clip)));
+    if (!frames.has(id)) frames.set(id, frameQueue = frameQueue.then(() => playerClosed).then(() => takeFrame(clip)));
     frames.get(id).then((picture) => {
       if (picture) target.append(picture);
+      else frames.delete(id); // The file may just have got another name.
       if (clip.duration && !target.querySelector('em')) target.append(el('em', { textContent: clock(clip.duration) }));
     });
   }
@@ -376,7 +375,7 @@ $('#select-delete').onclick = async () => {
   let reason = '';
   for (const [i, id] of ids.entries()) {
     button.textContent = `Menghapus ${i + 1} dari ${ids.length}...`;
-    await releaseFrame(id);
+    await forgetFrame(id);
     const result = await app.library.remove(id);
     if (!result.success) { failed++; reason = result.error; }
   }
@@ -407,9 +406,10 @@ const findClip = () => app.library.clips.find((c) => c.id === openClip);
 
 function openPlayer(id) {
   openClip = id;
+  app.library.watching = id;
   const clip = findClip();
   const image = clip.kind === 'image';
-  video.hidden = $('#trim').hidden = image;
+  video.hidden = $('#trim').hidden = $('#external').hidden = image;
   $('#still').hidden = !image;
   if (image) $('#still').src = clip.url;
   else {
@@ -421,7 +421,11 @@ function openPlayer(id) {
   $('#delete').classList.remove('sure');
   $('#delete').textContent = image ? 'Hapus dari daftar' : 'Hapus';
   renderFavorite();
-  if (!player.open) player.showModal();
+  if (!player.open) {
+    playerClosed = new Promise((resolve) => { notifyClosed = resolve; });
+    document.body.classList.add('watching');
+    player.showModal();
+  }
 }
 
 function setTrimLength(seconds) {
@@ -468,7 +472,7 @@ $('#cut').onclick = async () => {
   if (result.success) openPlayer(result.clip.id);
   else { player.close(); app.fail(`Potongan gagal disimpan: ${result.error}`); }
 };
-$('#title').onchange = (e) => { app.library.update(openClip, { title: e.target.value.trim() }); app.changed(); };
+$('#title').onchange = (e) => { app.library.update(openClip, { title: e.target.value.trim(), named: false }); app.changed(); };
 $('#favorite').onclick = () => { app.library.update(openClip, { favorite: !findClip().favorite }); renderFavorite(); app.changed(); };
 $('#folder').onclick = () => overwolf.utils.openWindowsExplorer(findClip().url, () => {});
 $('#copy').onclick = () => {
@@ -482,16 +486,36 @@ $('#delete').onclick = async () => {
     $('#delete').textContent = 'Yakin hapus?';
     return;
   }
-  video.removeAttribute('src');
-  video.load(); // Releases the file, or Windows refuses to delete it.
-  await releaseFrame(openClip);
+  player.close(); // Releases the file, or Windows refuses to delete it.
+  await playerClosed;
+  await forgetFrame(openClip);
   const result = await app.library.remove(openClip);
-  player.close();
   if (result.success) app.changed();
   else app.fail(`Klip gagal dihapus: ${result.error}`);
 };
 $('#player-close').onclick = () => player.close();
-player.addEventListener('close', () => { video.pause(); video.removeAttribute('src'); video.load(); });
+player.addEventListener('close', () => {
+  notePlayback();
+  video.pause();
+  letGo(video);
+  document.body.classList.remove('watching');
+  notifyClosed();
+  app.library.watching = null;
+  app.tidyNames(); // A new title also names the file.
+});
+
+/** Tells in the report whether the preview kept up. */
+function notePlayback() {
+  const { totalVideoFrames: total, droppedVideoFrames: dropped } = video.getVideoPlaybackQuality();
+  if (total) app.recorder.noteGame(`preview: ${dropped} dari ${total} frame terlewat`);
+}
+
+$('#external').onclick = async () => {
+  video.pause();
+  const clip = findClip();
+  const result = await app.audio.openVideo(await app.library.pathOf(clip));
+  if (!result.success) app.fail(`Klip tidak bisa dibuka di pemutar Windows: ${result.error}. Pakai "Buka folder".`);
+};
 
 // Recorder -------------------------------------------------------------------------------
 

@@ -20,24 +20,46 @@ export function thumbnailOf(location) {
   return `overwolf://media/thumbnails/${parts.slice(from).map(clean).join('/')}`;
 }
 
-/** Makes a list entry from nothing but the video file. Its name holds the date: "VALORANT 12-24-2026 19-19-28-289.mp4". */
+const two = (n) => String(n).padStart(2, '0');
+/** Letters and digits only, so that a name reads the same as a path and as an Overwolf url. */
+const plain = (text) => String(text ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+
+/** "2026-12-24_19-19-28_Ascent_Jett_Ace-Headshot": sorts by date, and can be searched by map, agent or moment. */
+export function niceName(clip) {
+  const d = new Date(clip.createdAt);
+  const date = [d.getFullYear(), two(d.getMonth() + 1), two(d.getDate())].join('-');
+  const time = [d.getHours(), d.getMinutes(), d.getSeconds()].map(two).join('-');
+  const what = plain(clip.title) || clip.tags.map(plain).filter(Boolean).join('-');
+  return [date, time, plain(clip.map), plain(clip.agent), what].filter(Boolean).join('_');
+}
+
+/** Makes a list entry from nothing but the video file. Its name holds the date: "VALORANT 12-24-2026 19-19-28-289.mp4", or is one of ours. */
 export function clipFromFile(location, now = Date.now()) {
   const date = fileName(location).match(/(\d\d)-(\d\d)-(\d{4}) (\d\d)-(\d\d)-(\d\d)/);
-  const [month, day, year, ...time] = date ? date.slice(1).map(Number) : [];
+  let [month, day, year, ...time] = date ? date.slice(1).map(Number) : [];
+  const ours = fileName(location).match(/^(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)-(\d\d)_?(.*)\.mp4$/i);
+  if (ours) [year, month, day, ...time] = ours.slice(1, 7).map(Number);
   const isUrl = /^[a-z]{2,}:\/\//i.test(location);
   return {
     kind: location.includes('/recordings/') ? 'match' : 'clip',
     url: isUrl ? location : encodeURI(`file:///${location.replace(/\\/g, '/')}`),
     path: isUrl ? undefined : location,
     thumbnail: thumbnailOf(location),
-    createdAt: date ? new Date(year, month - 1, day, ...time).getTime() : now,
+    createdAt: date || ours ? new Date(year, month - 1, day, ...time).getTime() : now,
     tags: ['Klip lama'],
     kills: 0,
+    ...(ours && { named: true, title: ours[7].replace(/[-_]+/g, ' ') }),
   };
 }
 
 export class Library {
-  constructor(overwolf, storage) {
+  /** @param {{rename: Function, remove: Function, plays: Function, log: Function}} [files] Works on the video files themselves. */
+  constructor(overwolf, storage, files = null) {
+    this.files = files;
+    /** The clip that is open in the player. Its file is left alone. */
+    this.watching = null;
+    this.renaming = Promise.resolve();
     this.overwolf = overwolf;
     this.storage = storage;
     try { this.clips = JSON.parse(storage.getItem(KEY) ?? '[]'); } catch { this.clips = []; }
@@ -61,7 +83,7 @@ export class Library {
     const found = result.videos ?? [];
     const known = new Set(this.clips.flatMap((c) => [fileName(c.url), fileName(c.path)]));
     // Version 1.1.5 to 1.3.0 put clips back without a usable picture.
-    for (const clip of this.clips) if (clip.tags.includes('Klip lama')) clip.thumbnail = thumbnailOf(clip.path ?? clip.url);
+    for (const clip of this.clips) if (clip.tags.includes('Klip lama') && !clip.named) clip.thumbnail = thumbnailOf(clip.path ?? clip.url);
     this.#save();
     const missing = found.filter((location) => /\.mp4$/i.test(location) && !known.has(fileName(location)));
     for (const location of missing) this.add(clipFromFile(location));
@@ -70,6 +92,41 @@ export class Library {
       this.#save();
     }
     return { success: result.success, error: result.error, found, restored: missing.length };
+  }
+
+  /** Where the file is on disk. Overwolf serves its videos folder as overwolf://media/replays/. */
+  async pathOf(clip) {
+    if (clip.path) return clip.path;
+    const folder = await new Promise((resolve) => this.overwolf.settings.getOverwolfVideosFolder((r) => resolve(r.path?.Value ?? '')));
+    const inside = clip.url.replace(/^overwolf:\/\/media\/[^/]+\//, '').replace(/\+/g, ' ');
+    return `${folder}\\${decodeURIComponent(inside).replace(/\//g, '\\')}`;
+  }
+
+  /** Gives every video file a name that tells what is in it. A file that is in use is left for the next time. */
+  tidyNames() {
+    this.renaming = this.renaming.then(async () => {
+      for (const clip of [...this.clips]) {
+        if (!this.files || this.keepNames) return;
+        if (clip.kind === 'image' || clip.named || clip.id === this.watching || !this.clips.includes(clip)) continue;
+        await this.#rename(clip);
+      }
+    }).catch((error) => this.files.log(`nama file: ${error.message}`));
+    return this.renaming;
+  }
+
+  async #rename(clip) {
+    const path = await this.pathOf(clip);
+    const result = await this.files.rename(path, niceName(clip));
+    if (!result.success) { this.files.log(`nama file tetap: ${result.error} ${path}`); return; }
+    const before = { url: clip.url, path: clip.path };
+    const at = (location) => location.replace(/[^\\/]+$/, result.name);
+    this.update(clip.id, { url: at(clip.url), path: at(path), named: true });
+    if (await this.files.plays(clip.url)) return;
+    // Overwolf cannot find it under its new name, so nothing gets renamed any more.
+    this.keepNames = true;
+    const back = await this.files.rename(clip.path, fileName(path).replace(/\.mp4$/i, ''));
+    if (back.success) this.update(clip.id, { ...before, named: false });
+    this.files.log(`nama file dikembalikan: ${back.success} ${path}`);
   }
 
   update(id, patch) {
@@ -83,9 +140,13 @@ export class Library {
   async remove(id) {
     const clip = this.clips.find((c) => c.id === id);
     if (!clip) return { success: true };
+    await this.renaming;
     const result = clip.kind === 'image' ? { success: true }
       : await new Promise((resolve) => this.overwolf.media.videos.deleteVideo(clip.url, resolve));
-    if (!result.success && await this.#fileExists(clip)) return result;
+    if (!result.success && await this.#fileExists(clip)) {
+      // Overwolf may only know the name it gave the file itself.
+      if (!clip.named || !this.files || !(await this.files.remove(clip.path)).success) return result;
+    }
     this.clips = this.clips.filter((c) => c.id !== id);
     this.#save();
     return { success: true };
@@ -113,11 +174,12 @@ export class Library {
 
   /** Cuts a part of a clip into a new file. The original stays. */
   async trim(id, startMs, endMs) {
+    await this.renaming;
     const source = this.clips.find((c) => c.id === id);
     const segments = { segments: [{ startTime: Math.round(startMs), endTime: Math.round(endMs) }] };
     const result = await new Promise((resolve) => this.overwolf.media.videos.createVideoComposition(source.url, segments, resolve));
     if (!result.success) return result;
-    const { id: _, createdAt, favorite, ...rest } = source;
+    const { id: _, createdAt, favorite, named, ...rest } = source;
     const clip = this.add({
       ...rest, url: result.url, path: result.path, duration: endMs - startMs,
       title: `${source.title || source.tags.join(' ')} (potongan)`,

@@ -147,6 +147,8 @@ assert.equal(await page.locator('.clip').count(), 1);
 await page.click('.clip');
 await wait(500);
 await shot('player');
+await page.click('#external');
+assert.match(await game(() => mock.calls.find((c) => c[0] === 'openVideo')[1]), /^C:\\.*\.mp4$/);
 if (process.env.CLIP) {
   await page.locator('#from').fill('3');
   await page.click('#cut');
@@ -261,12 +263,20 @@ await visit('clips');
 assert.deepEqual(await page.locator('.clip strong').allTextContents(), ['Klip lama']);
 assert.match(await page.textContent('.clip small'), /24 Des/);
 if (process.env.CLIP) {
-  await page.waitForSelector('.thumb img[src^="data:image/jpeg"]');
+  await page.waitForSelector('.thumb canvas');
+  assert.equal(await page.locator('.thumb video').count(), 0, 'no video stays open behind the list');
   assert.equal(await page.textContent('.thumb em'), '0:12', 'the length is read from the video');
   await shot('clip-frame');
 }
 await page.click('.clip');
 assert.equal(await page.inputValue('#title'), 'Klip lama');
+await game(() => gaboto.library.update(gaboto.library.clips[0].id, { url: 'overwolf://media/replays/Gaboto/VALORANT/a+b.mp4', path: undefined }));
+await page.click('#external');
+await wait(50);
+assert.equal(await game(() => mock.calls.filter((c) => c[0] === 'openVideo').at(-1)[1]), 'D:\\Videos\\Overwolf\\Gaboto\\VALORANT\\a b.mp4');
+await page.click('#player-close');
+await wait(50);
+assert.ok(await page.isVisible('nav'), 'the page comes back');
 
 await browser.close();
 console.log('UI checks passed');

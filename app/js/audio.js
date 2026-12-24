@@ -64,6 +64,14 @@ export class Audio {
     return result.success ? result.apps : [];
   }
 
+  /** Opens a video in the player Windows uses for it. */
+  openVideo(path) { return this.#call('openVideo', path); }
+
+  /** Gives a video another name in the same folder. Answers with the name it got, which differs if it was taken. */
+  renameVideo(path, name) { return this.#call('renameVideo', path, name); }
+
+  deleteVideo(path) { return this.#call('deleteVideo', path); }
+
   #call(method, ...args) {
     if (!this.plugin) return Promise.resolve({ success: false, error: 'Plugin audio tidak termuat' });
     return new Promise((resolve) => {

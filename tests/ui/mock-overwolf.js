@@ -26,6 +26,16 @@
     setLevel: (targets, level, fade, cb) => { log('setLevel', level, fade, targets); setTimeout(() => cb('{"success":true,"originals":{"spotify":0.7,"chrome":1}}')); },
     pausedApps: (cb) => cb('{"success":true,"apps":["spotify"]}'),
     heal: (names, cb) => cb('{"success":true}'),
+    openVideo: (path, cb) => { log('openVideo', path); cb('{"success":true}'); },
+    renameVideo: (path, name, cb) => {
+      log('renameVideo', path, name);
+      const old = path.split('\\').pop();
+      const url = [...mock.files].find((f) => f.split('/').pop().replaceAll('+', ' ') === old);
+      if (!url || mock.refuseNames) { cb('{"success":false,"error":"file tidak ditemukan"}'); return; }
+      mock.files.delete(url);
+      mock.files.add(url.replace(/[^/]+$/, `${name}.mp4`));
+      cb(JSON.stringify(ok({ name: `${name}.mp4` })));
+    },
     ping: (cb) => cb('{"success":true}'),
     restore: (volumes, cb) => { log('restore', volumes); cb('{"success":true}'); },
   };

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -97,6 +98,55 @@ namespace AutoMuteAudio
                     StringComparer.OrdinalIgnoreCase));
                 return null;
             });
+        }
+
+        /// <summary>Opens a video in the player that Windows uses for it. Anything else is refused.</summary>
+        public void openVideo(string path, Action<object> callback)
+        {
+            Post(callback, () =>
+            {
+                using (Process.Start(new ProcessStartInfo(Video(path)) { UseShellExecute = true })) { }
+                return null;
+            });
+        }
+
+        /// <summary>Renames a clip inside its own folder: {success, name}. Never writes over another file.</summary>
+        /// <param name="name">Without extension.</param>
+        public void renameVideo(string path, string name, Action<object> callback)
+        {
+            Post(callback, () =>
+            {
+                var from = OwnVideo(path);
+                if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                    throw new ArgumentException("nama file tidak sah");
+                var folder = Path.GetDirectoryName(from);
+                var to = Path.Combine(folder, name + ".mp4");
+                for (var n = 2; File.Exists(to) && !string.Equals(to, from, StringComparison.OrdinalIgnoreCase); n++)
+                    to = Path.Combine(folder, name + "-" + n + ".mp4");
+                if (to != from) File.Move(from, to);
+                return "\"name\":" + Quote(Path.GetFileName(to));
+            });
+        }
+
+        public void deleteVideo(string path, Action<object> callback)
+        {
+            Post(callback, () => { File.Delete(OwnVideo(path)); return null; });
+        }
+
+        static string Video(string path)
+        {
+            if (!string.Equals(Path.GetExtension(path), ".mp4", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+                throw new FileNotFoundException("file tidak ditemukan");
+            return Path.GetFullPath(path);
+        }
+
+        /// <summary>Only files that Overwolf saved for this app may be changed.</summary>
+        static string OwnVideo(string path)
+        {
+            var full = Video(path);
+            if (full.IndexOf("\\Gaboto\\", StringComparison.OrdinalIgnoreCase) < 0)
+                throw new UnauthorizedAccessException("bukan klip Gaboto");
+            return full;
         }
 
         void Run()

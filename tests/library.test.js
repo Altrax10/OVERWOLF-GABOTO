@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Library, thumbnailOf } from '../app/js/library.js';
+import { clipFromFile, Library, niceName, thumbnailOf } from '../app/js/library.js';
 
 const FOLDER = 'VALORANT/VALORANT_12-24-2026_19-18-53-113';
 const OLD = `overwolf://media/replays/Gaboto/${FOLDER}/VALORANT+12-24-2026+19-19-28-289.mp4`;
@@ -56,4 +56,79 @@ test('a failed answer leaves the list alone', async () => {
   library.add({ kind: 'clip', url: OLD, tags: [], kills: 0 });
   assert.deepEqual(await library.restore(), { success: false, error: 'no folder', found: [], restored: 0 });
   assert.equal(library.clips.length, 1);
+});
+
+/** A disk that knows its files by path, as the plugin does. */
+function withDisk(plays = () => true) {
+  const disk = new Set(); const log = [];
+  const data = {};
+  const files = {
+    rename: async (path, name) => {
+      if (!disk.has(path)) return { success: false, error: 'in use' };
+      const to = path.replace(/[^\\]+$/, `${name}.mp4`);
+      disk.delete(path); disk.add(to);
+      return { success: true, name: `${name}.mp4` };
+    },
+    remove: async (path) => ({ success: disk.delete(path) }),
+    plays: async (url) => plays(url),
+    log: (what) => log.push(what),
+  };
+  const overwolf = {
+    settings: { getOverwolfVideosFolder: (cb) => cb({ success: true, path: { Value: 'D:\\Videos' } }) },
+    io: { fileExists: (path, cb) => cb({ success: true, found: disk.has(path) }) },
+    media: { videos: { getVideos: (cb) => cb({ success: true, videos: [...disk] }), deleteVideo: (_, cb) => cb({ success: false, error: 'unknown video' }) } },
+  };
+  return { disk, log, library: new Library(overwolf, { getItem: (k) => data[k] ?? null, setItem: (k, v) => { data[k] = v; } }, files) };
+}
+const WHEN = new Date(2026, 11, 24, 19, 19, 28).getTime();
+const onDisk = `D:\\Videos\\Gaboto\\${FOLDER.replace('/', '\\')}\\VALORANT 12-24-2026 19-19-28-289.mp4`;
+const ACE = { kind: 'clip', url: OLD, thumbnail: 'pic', createdAt: WHEN, tags: ['Ace', 'Headshot'], map: 'Ascent', agent: 'KAY/O', kills: 5, favorite: true };
+
+test('a file name tells date, map, agent and moment, or your own title', () => {
+  assert.equal(niceName({ ...ACE, title: '' }), '2026-12-24_19-19-28_Ascent_KAY-O_Ace-Headshot');
+  assert.equal(niceName({ ...ACE, map: null, agent: null, title: 'Clutch: 1 vs 3?' }), '2026-12-24_19-19-28_Clutch-1-vs-3');
+});
+
+test('renaming keeps the entry, its favorite and its picture, and the file is not listed twice', async () => {
+  const { library, disk } = withDisk();
+  disk.add(onDisk);
+  library.add(ACE);
+  await library.tidyNames();
+  const name = '2026-12-24_19-19-28_Ascent_KAY-O_Ace-Headshot.mp4';
+  assert.deepEqual([...disk], [onDisk.replace(/[^\\]+$/, name)]);
+  const [clip] = library.clips;
+  assert.equal(clip.url, OLD.replace(/[^/]+$/, name));
+  assert.deepEqual([clip.favorite, clip.thumbnail, clip.path], [true, 'pic', [...disk][0]]);
+  assert.equal((await library.restore()).restored, 0);
+  assert.equal((await library.remove(clip.id)).success, true, 'also when Overwolf does not know the new name');
+  assert.equal(disk.size, 0);
+});
+
+test('a name that Overwolf cannot open is taken back', async () => {
+  const { library, disk } = withDisk(() => false);
+  disk.add(onDisk);
+  library.add(ACE);
+  await library.tidyNames();
+  assert.deepEqual([...disk], [onDisk]);
+  assert.equal(library.clips[0].url, OLD);
+  assert.equal(library.keepNames, true);
+});
+
+test('a clip that is open or in use keeps its name for now', async () => {
+  const { library, disk } = withDisk();
+  const { id } = library.add(ACE);
+  await library.tidyNames();
+  assert.equal(library.clips[0].url, OLD);
+  disk.add(onDisk);
+  library.watching = id;
+  await library.tidyNames();
+  assert.equal(library.clips[0].url, OLD);
+  library.watching = null;
+  await library.tidyNames();
+  assert.ok(library.clips[0].named);
+});
+
+test('a renamed file still tells its story when the list is lost', () => {
+  const clip = clipFromFile(OLD.replace(/[^/]+$/, '2026-12-24_19-19-28_Ascent_Jett_Ace.mp4'));
+  assert.deepEqual([clip.createdAt, clip.title, clip.named], [WHEN, 'Ascent Jett Ace', true]);
 });

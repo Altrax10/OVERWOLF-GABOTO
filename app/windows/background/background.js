@@ -16,6 +16,22 @@ const OVERLAY_SIZE = { width: 1180, height: 760 };
 /** Changing one of these needs the recorder to start again. */
 const CAPTURE_KEYS = ['resolution', 'fps', 'bitrate', 'encoder', 'preset', 'gameOnly', 'gameVolume', 'voiceChat', 'microphone', 'micDevice', 'micVolume', 'separateTracks', 'cursor', 'indicator'];
 
+/** Overwolf may still be making the picture of a new clip. */
+const RENAME_AFTER_MS = 5000;
+
+/** Whether a video can be opened at this address. Lets the file go again. */
+function plays(url) {
+  return new Promise((resolve) => {
+    const video = document.createElement('video');
+    const done = (ok) => { clearTimeout(timer); video.removeAttribute('src'); video.load(); resolve(ok); };
+    const timer = setTimeout(() => done(false), 8000);
+    video.onloadedmetadata = () => done(true);
+    video.onerror = () => { if (video.hasAttribute('src')) done(false); };
+    video.preload = 'metadata';
+    video.src = url;
+  });
+}
+
 class App {
   constructor() {
     this.settings = loadSettings(localStorage);
@@ -34,7 +50,12 @@ class App {
     this.audio = new Audio(overwolf, localStorage);
     this.audio.setApps(this.settings.mute.apps);
     this.mute = new MuteEngine(this.audio, this.settings.mute, { onChange: () => this.changed() });
-    this.library = new Library(overwolf, localStorage);
+    this.library = new Library(overwolf, localStorage, {
+      rename: (path, name) => this.audio.renameVideo(path, name),
+      remove: (path) => this.audio.deleteVideo(path),
+      plays,
+      log: (what) => this.recorder.noteGame(what),
+    });
     this.recorder = new Recorder(overwolf, {
       onClip: (clip) => this.#saved(clip),
       onVideo: (video) => this.#saved(video),
@@ -64,6 +85,7 @@ class App {
     const { found, restored, ...result } = await this.library.restore();
     this.recorder.noteGame(`video di disk ${found.length}, dikembalikan ${restored} ${JSON.stringify({ ...result, contoh: found[0] })}`);
     if (restored) this.changed();
+    this.tidyNames();
   }
 
   // Shared with the desktop window ------------------------------------------------------
@@ -320,6 +342,11 @@ class App {
 
   // Clips -------------------------------------------------------------------------------
 
+  async tidyNames() {
+    await this.library.tidyNames();
+    this.changed();
+  }
+
   #hotkey(name) {
     if (name === 'save_clip') {
       if (!this.recorder.on) {
@@ -354,6 +381,7 @@ class App {
     if (clip.kind !== 'image') {
       await this.#freeSpace();
       this.changed();
+      setTimeout(() => this.tidyNames(), RENAME_AFTER_MS);
     }
   }
 
