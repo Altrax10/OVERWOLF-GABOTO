@@ -74,6 +74,8 @@ await game(() => mock.event('death', 1));
 await wait(1150);
 assert.equal((await levels()).at(-1), 1);
 assert.equal(await status(), 'Musik 100%');
+await wait(500);
+await shot('music-playing');
 assert.equal(await game(() => mock.calls.some((c) => c[0] === 'window' && c[1] === 'toast')), true, 'toast after death');
 
 // Hotkeys.
@@ -171,6 +173,7 @@ assert.equal(await page.evaluate(() => document.querySelector('#player').open), 
 await page.click('.clip >> nth=1');
 await page.click('#select-delete');
 assert.equal(await page.textContent('#select-delete'), 'Yakin hapus 3, termasuk 1 favorit?');
+await wait(200);
 await shot('select');
 assert.equal((await clips()).length, total, 'asks first');
 await page.click('.clip >> nth=0');

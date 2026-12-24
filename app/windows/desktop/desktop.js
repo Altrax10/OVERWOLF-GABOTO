@@ -74,16 +74,18 @@ const PHASES = {
 };
 const BARS = [38, 62, 84, 55, 100, 72, 90, 48, 66];
 
-const columns = Object.entries(PHASES).map(([key, name], index) => {
+for (let i = 0; i < 48; i++) {
+  const bar = el('i');
+  // Two repeats of different length, so the wave does not look stamped.
+  bar.style.setProperty('--h', Math.round((BARS[i % BARS.length] + BARS[(i * 5) % 7]) / 2));
+  $('#wave').append(bar);
+}
+
+const columns = Object.entries(PHASES).map(([key, name]) => {
   const input = el('input', { type: 'range', min: 0, max: 100, step: 5 });
   input.setAttribute('aria-label', `Volume musik: ${name}`);
   const value = el('b');
-  const bars = el('div', { className: 'bars' }, ...BARS.map((_, i) => {
-    const bar = el('i');
-    bar.style.setProperty('--h', BARS[(i + index * 4) % BARS.length]);
-    return bar;
-  }));
-  const node = el('div', { className: 'phase' }, bars, value, el('span', { textContent: name }), input);
+  const node = el('div', { className: 'phase' }, el('div', { className: 'fader' }, el('i')), value, el('span', { textContent: name }), input);
   const paint = (percent) => {
     node.style.setProperty('--level', percent / 100);
     node.classList.toggle('silent', percent === 0);
@@ -107,6 +109,7 @@ $('#snooze').onclick = () => app.mute.snooze(app.mute.snoozed ? 0 : app.settings
 function renderMusic() {
   const { mute, state, situation, settings } = app;
   const where = PHASES[situation] ?? 'Range';
+  $('#game').classList.toggle('live', state.running);
   $('#game').textContent = !state.running ? 'Valorant belum dibuka' : app.eventsReady ? `Valorant: ${where}` : 'Valorant: menunggu data game';
 
   let title; let detail;
@@ -115,6 +118,9 @@ function renderMusic() {
   else if (!state.running) { title = 'Siap menunggu Valorant'; detail = 'Musik jalan seperti biasa. Pengaturan mulai begitu game dibuka.'; }
   else if (mute.level === 0) { title = 'Musik diam'; detail = `Fase sekarang: ${where}.`; }
   else { title = `Musik ${Math.round(mute.level * 100)}%`; detail = `Fase sekarang: ${where}.`; }
+  const working = settings.mute.enabled && !mute.snoozed;
+  $('#hero').dataset.state = !working ? 'off' : state.running && mute.level === 0 ? 'silent' : 'playing';
+  $('#wave').style.setProperty('--level', working && state.running ? mute.level : 1);
   $('#status').textContent = title;
   $('#status-detail').textContent = detail;
   $('#snooze').textContent = mute.snoozed ? 'Jalankan lagi' : `Tunda ${settings.mute.snoozeMinutes} menit`;
@@ -436,7 +442,7 @@ function renderRecorder() {
   const { recorder, settings: { clips } } = app;
   const starting = recorder.wantOn && !recorder.on && Date.now() >= recorder.retryAt;
   $('#rec-status').textContent = !clips.enabled ? 'Perekam mati' : recorder.on ? 'Perekam menyala' : starting ? 'Menyalakan perekam' : 'Perekam siap';
-  const text = [`Sekitar ${decimal(bitrateMbps(clips) * 60 / 8, 0)} MB per menit klip.`];
+  const text = [];
   if (starting) text.push('Overwolf bisa butuh sampai satu menit. Tetap di dalam game.');
   else if (!clips.inMenu) text.push('Menyala di Range dan dari pilih agent sampai match selesai.');
   if (recorder.wantOn && recorder.step > 0) text.push(`PC ini menolak setelan pilihanmu, jadi yang dipakai: ${STEPS[recorder.step].name}. Bisa jadi lebih berat, dan musik bisa ikut terekam.`);
@@ -446,6 +452,11 @@ function renderRecorder() {
     if (clips.gameOnly && !recorder.pc.filteredAudio) text.push('Windows ini belum bisa merekam suara Valorant saja, jadi musik ikut terekam.');
   }
   $('#rec-detail').textContent = text.join(' ');
+  $('#rec-hero').dataset.state = !clips.enabled ? 'off' : recorder.on ? 'recording' : 'ready';
+  $('#rec-now').textContent = $('#rec-status').textContent;
+  $('#rec-now').classList.toggle('recording', recorder.on);
+  const figures = { Resolusi: RESOLUTIONS[clips.resolution].name, FPS: clips.fps, Mbps: bitrateMbps(clips), 'MB per menit': decimal(bitrateMbps(clips) * 60 / 8, 0) };
+  $('#figures').replaceChildren(...Object.entries(figures).map(([name, value]) => el('div', {}, el('dd', { textContent: value }), el('dt', { textContent: name }))));
   renderFps();
 }
 
@@ -504,8 +515,9 @@ function renderHotkeys() {
   overwolf.settings.hotkeys.get((result) => {
     if (!result.success) return;
     $('#hotkeys').replaceChildren(...result.globals.map((hotkey) => {
-      const button = el('button', { className: 'button key', textContent: hotkey.IsUnassigned ? 'Belum diisi' : hotkey.binding });
-      button.setAttribute('aria-label', `${hotkey.title}: ${button.textContent}`);
+      const keys = hotkey.IsUnassigned ? ['Belum diisi'] : hotkey.binding.split('+');
+      const button = el('button', { className: 'key' }, ...keys.map((key) => el('kbd', { textContent: key.trim() })));
+      button.setAttribute('aria-label', `${hotkey.title}: ${hotkey.IsUnassigned ? 'belum diisi' : hotkey.binding}`);
       button.onclick = () => { listening = hotkey.name; button.classList.add('listening'); button.textContent = 'Tekan tombol'; };
       return el('li', {}, el('span', { textContent: hotkey.title }), button);
     }));
@@ -557,7 +569,7 @@ overwolf.windows.getCurrentWindow(({ window: self }) => {
     $('#minimize').hidden = true;
     addEventListener('keydown', (e) => { if (e.key === 'Escape' && !listening && !player.open) overwolf.windows.close(self.id); });
   }
-  $('#titlebar').onmousedown = (e) => { if (!e.target.closest('button')) overwolf.windows.dragMove(self.id); };
+  $('#titlebar').onmousedown = $('#brand').onmousedown = (e) => { if (!e.target.closest('button')) overwolf.windows.dragMove(self.id); };
   $('#minimize').onclick = () => overwolf.windows.minimize(self.id);
   $('#close').onclick = () => overwolf.windows.close(self.id);
 });
