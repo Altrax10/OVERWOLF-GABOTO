@@ -82,8 +82,9 @@ test('higher FPS gets more bitrate, and each fallback asks for less', () => {
   const video = (step) => captureSettings(clips({ fps: 120 }), pc(), 'x', step).settings.video;
   assert.deepEqual([video(0).fps, video(0).max_kbps, video(0).encoder.config.preset], [120, 20000, 'HIGH_PERFORMANCE']);
   assert.equal(video(1).encoder.config, undefined);
-  assert.equal(video(2).override_overwolf_setting, undefined);
-  assert.deepEqual([video(3).fps, video(3).encoder.name], [60, 'X264']);
+  assert.deepEqual([video(2).fps, video(2).max_kbps, video(2).encoder], [120, 20000, undefined]);
+  assert.equal(video(3).override_overwolf_setting, undefined);
+  assert.deepEqual([video(4).fps, video(4).encoder.name], [60, 'X264']);
 });
 
 test('reads the capabilities of a real PC', () => {
@@ -125,7 +126,7 @@ test('saves clips, and a restart is not reported as a failure', async () => {
   assert.deepEqual(ow.calls, ['turnOn', 'capture 13000', 'capture 30000', 'turnOff', 'turnOn']);
 });
 
-test('tries simpler settings until Overwolf accepts, and remembers them', async () => {
+test('tries simpler settings until Overwolf accepts, and later goes back to your own', async () => {
   let accept = 3;
   const turnOn = () => (--accept <= 0 ? { success: true } : { success: false, reason: 'failed to start game recording' });
   const { ow, recorder, errors, store } = setup({ turnOn });
@@ -133,10 +134,39 @@ test('tries simpler settings until Overwolf accepts, and remembers them', async 
   assert.deepEqual([recorder.on, recorder.step, errors.length], [true, 2, 0]);
   await recorder.grab(1000, { tags: [], kills: 0 });
 
+  assert.equal(ow.calls.filter((c) => c === 'turnOn').length, 3);
+  assert.match(await recorder.report(), /Last fallback: .* to step 2: failed to start game recording/);
+
+  // The same evening the fallback stays, so a match does not begin with refusals.
+  await recorder.turnOff();
+  await recorder.turnOn(clips());
+  assert.equal(recorder.step, 2);
+  recorder.fellBackAt -= 11 * 60000;
+  await recorder.turnOff();
+  await recorder.turnOn(clips());
+  assert.equal(recorder.step, 0);
+
+  // A new start of Gaboto begins with your own settings too.
   const next = setup({ store });
   await next.recorder.turnOn(clips());
-  assert.equal(next.recorder.step, 2);
-  assert.equal(ow.calls.filter((c) => c === 'turnOn').length, 3);
+  assert.equal(next.recorder.step, 0);
+});
+
+test('a hiccup after a saved clip does not lower the quality, and a real drop is announced', async () => {
+  const good = setup();
+  await good.recorder.turnOn(clips());
+  await good.recorder.grab(1000, { tags: [], kills: 0 });
+  good.recorder.capture = true;
+  good.ow.media.replays.onCaptureError.fire({ error: 'StreamingErrorEvent', reason: 'encoder overloaded' });
+  await new Promise((r) => setTimeout(r, 5));
+  await good.recorder.queue;
+  assert.deepEqual([good.recorder.on, good.recorder.step], [true, 0]);
+
+  let accept = 4;
+  const bad = setup({ turnOn: () => (--accept <= 0 ? { success: true } : { success: false, reason: 'failed to start game recording' }) });
+  await bad.recorder.turnOn(clips());
+  assert.equal(bad.recorder.step, 3);
+  assert.match(bad.errors[0], /lower quality for now/);
 });
 
 test('an error right after starting also moves to simpler settings', async () => {
@@ -186,7 +216,7 @@ test('when nothing works the user hears it once, not on every game event', async
   const { ow, recorder, errors } = setup({ turnOn: () => ({ success: false, reason: 'no gpu' }) });
   for (let i = 0; i < 5; i++) await recorder.turnOn(clips());
   assert.deepEqual(errors, ['The recorder could not start: no gpu']);
-  assert.equal(ow.calls.filter((c) => c === 'turnOn').length, 4);
+  assert.equal(ow.calls.filter((c) => c === 'turnOn').length, 5);
   assert.match(await recorder.report(), /no gpu/);
 });
 

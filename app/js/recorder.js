@@ -74,8 +74,9 @@ export function bitrateMbps(clips, size = null) {
 export const STEPS = [
   { name: 'your own settings' },
   { name: 'standard sound and encoder', plain: true },
-  { name: "Overwolf's default settings", overwolf: true },
-  { name: 'the processor, 60 FPS at most', plain: true, software: true, maxFps: 60 },
+  { name: "your picture quality with Overwolf's own encoder choice", plain: true, anyEncoder: true },
+  { name: "Overwolf's default settings (720p, 30 FPS)", overwolf: true, lower: true },
+  { name: 'the processor, 60 FPS at most', plain: true, software: true, maxFps: 60, lower: true },
 ];
 
 /**
@@ -98,7 +99,7 @@ export function captureSettings(clips, pc, folder, stepIndex = 0, size = null) {
     buffer_length,
     sub_folder_name: folder,
     override_overwolf_setting: true,
-    encoder: { name: encoder.name },
+    ...(step.anyEncoder ? {} : { encoder: { name: encoder.name } }),
   };
   const { width, height } = clips.resolution === 'game' ? size ?? {} : RESOLUTIONS[clips.resolution] ?? RESOLUTIONS[720];
   if (width) Object.assign(video, { width, height, frame_size_method: 'ExactOrKeepRatio' });
@@ -144,9 +145,9 @@ const EARLY_MS = 15000;
 const ANSWER_MS = 20000;
 /** Starting took 68 seconds on a real PC, and asking again in the meantime only confuses Overwolf. */
 const START_MS = 150000;
-/** How long a clip runs on after the request. With 0 Overwolf never ends the clip by itself. */
-const STEP_KEY = 'gaboto.recorderStep';
-const signature = (clips) => [clips.resolution, clips.fps, clips.bitrate, clips.encoder, clips.preset, clips.gameOnly, clips.microphone, clips.micDevice].join('|');
+const FALLBACK_KEY = 'gaboto.lastFallback';
+/** A refusal is often temporary, so simpler settings are only used this long before trying the user's own again. */
+const RETRY_OWN_MS = 10 * 60000;
 
 export class Recorder {
   /**
@@ -172,6 +173,9 @@ export class Recorder {
     this.retryAt = 0;
     this.startedAt = 0;
     this.step = 0;
+    this.fellBackAt = 0;
+    /** True once these settings saved a clip. A later failure then says nothing about the settings. */
+    this.proven = false;
     this.pc = null;
     this.clips = null;
     /** True while a clip is being written. */
@@ -240,8 +244,7 @@ export class Recorder {
     if (this.on || !this.wantOn || Date.now() < this.retryAt) return;
     const clips = this.clips;
     const pc = await this.detect();
-    const saved = JSON.parse(this.storage.getItem(STEP_KEY) ?? 'null');
-    this.step = Math.max(this.step, saved?.signature === signature(clips) ? saved.step : 0);
+    if (this.step > 0 && Date.now() - this.fellBackAt > RETRY_OWN_MS) { this.step = 0; this.proven = false; }
     while (this.wantOn) {
       const settings = captureSettings(clips, pc, 'Clips', this.step, this.size());
       this.#note(`turnOn step ${this.step}`, settings);
@@ -255,6 +258,7 @@ export class Recorder {
         this.on = true;
         this.startedAt = Date.now();
         this.events.onState();
+        if (STEPS[this.step].lower) this.events.onError(`Clips have lower quality for now. Overwolf refused your settings, so Gaboto uses ${STEPS[this.step].name} and tries yours again later.`);
         return;
       }
       await this.#release();
@@ -275,10 +279,13 @@ export class Recorder {
   /** Moves to simpler settings. When there are none left, tells the user and returns false. */
   #nextStep(reason) {
     if (GAME_CLOSED.test(reason)) { this.retryAt = Date.now() + 5000; return false; }
-    if (TRY_AGAIN.test(reason) && ++this.tries < MAX_TRIES) return true;
+    if ((this.proven || TRY_AGAIN.test(reason)) && ++this.tries < MAX_TRIES) return true;
     this.tries = 0;
     if (this.step < STEPS.length - 1 && !NOT_ABOUT_SETTINGS.test(reason)) {
       this.step++;
+      this.proven = false;
+      this.fellBackAt = Date.now();
+      this.storage.setItem(FALLBACK_KEY, `${new Date().toISOString()} to step ${this.step}: ${reason}`);
       this.events.onState();
       return true;
     }
@@ -294,7 +301,7 @@ export class Recorder {
   #stopped(event) {
     this.#note('recorder stopped', event);
     if (!this.on || this.stopping) { this.failCapture?.({ success: false, reason: reasonOf(event) }); return; }
-    const failedEarly = Date.now() - this.startedAt < EARLY_MS || this.capture;
+    const failedEarly = !this.proven && (Date.now() - this.startedAt < EARLY_MS || this.capture);
     const reason = reasonOf(event);
     this.on = false;
     this.capture = false;
@@ -308,11 +315,6 @@ export class Recorder {
     if (GAME_CLOSED.test(reason)) return;
     this.events.onError(`The recorder stopped and is starting again: ${reason}`);
     this.#serial(async () => { await this.#release(); await this.wait(1500); await this.#start(); });
-  }
-
-  /** Remembers settings that produced a real clip, so the next match starts with them. */
-  #worked() {
-    this.storage.setItem(STEP_KEY, JSON.stringify({ signature: signature(this.clips), step: this.step }));
   }
 
   turnOff() {
@@ -331,6 +333,7 @@ export class Recorder {
   restart(clips) {
     this.clips = clips;
     this.step = 0;
+    this.proven = false;
     clearTimeout(this.restartTimer);
     this.restartTimer = setTimeout(() => this.#again(), this.restartDelay);
   }
@@ -373,7 +376,7 @@ export class Recorder {
       return;
     }
     this.tries = 0;
-    this.#worked();
+    this.proven = true;
     this.events.onClip({
       kind: 'clip', url: result.url, path: result.path, duration: result.duration, thumbnail: result.thumbnail_url, ...meta,
     });
@@ -417,6 +420,7 @@ export class Recorder {
     return [
       `Gaboto recorder report, ${new Date().toISOString()}`,
       `On: ${this.on}, step: ${this.step} (${STEPS[this.step].name})`,
+      `Last fallback: ${this.storage.getItem(FALLBACK_KEY) ?? 'never'}`,
       `Apps recording: ${(apps.streaming ?? []).map((a) => a.displayName).join(', ') || 'none'}`,
       ...this.log.map((entry) => `${entry.at} ${entry.what} ${JSON.stringify(entry.detail)}`),
       'In the game:',

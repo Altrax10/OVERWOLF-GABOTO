@@ -558,7 +558,7 @@ function renderRecorder() {
   const text = [];
   if (starting) text.push('Overwolf can take up to a minute. Stay in the game.');
   else if (!clips.inMenu) text.push('Runs in the Range and from agent select until the match ends.');
-  if (recorder.wantOn && recorder.step > 0) text.push(`This PC refused your settings, so Gaboto uses ${STEPS[recorder.step].name}. This may cost more performance, and music may be recorded too.`);
+  if (recorder.wantOn && recorder.step > 0) text.push(`Overwolf refused your settings, so for now Gaboto uses ${STEPS[recorder.step].name}. It tries yours again later. This may cost more performance, and music may be recorded too.`);
   if (recorder.pc) {
     renderPc(recorder.pc);
     if (recorder.pc.encoders[0].software) text.push('Your graphics card has no built-in recorder, so the processor does the work. Use 720p at 30 FPS.');

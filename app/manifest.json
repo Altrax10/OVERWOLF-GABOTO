@@ -4,7 +4,7 @@
   "meta": {
     "name": "Gaboto",
     "author": "Ghuftha",
-    "version": "1.4.1",
+    "version": "1.4.2",
     "minimum-overwolf-version": "0.170.0",
     "description": "Mutes your music during Valorant rounds and saves your best moments as clips.",
     "icon": "icons/icon.png",
